@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# Release one image folder (every variant of it): build once, test, then promote. The same script
+# runs in the release workflow and locally (point the registries at a local registry to rehearse).
+#
+#   scripts/release <image-dir> --out DIR [--override-revision] [--releases FILE] [--rc-suffix S]
+#
+# Variants: run is <version>-r<rev> (also tagged <version>-r<rev>-run), build is <version>-r<rev>-build.
+# 1. Abort with exit code 17 if <release-registry>/<image>:<version>-r<rev> (or its -build) already
+#    exists (releases are immutable), unless --override-revision.
+# 2. Build all variants and platforms and push release candidates to the snapshot registry
+#    (<version>-r<rev>[-build]<rc-suffix>, default -rc-<commit>), with SBOM + provenance attestations.
+# 3. Run scripts/test on every variant and platform. Nothing is promoted if a check fails.
+# 4. Promote: copy each candidate to the release registry (same digest, attestations included).
+# 5. Move the floating tags (<version>, <minor>, <major>) that this release is the newest of, per
+#    variant: X and X-run for run, X-build for build. --releases is the JSON list of existing
+#    GitHub Releases; without it all three are moved.
+# 6. Write to --out: digests, platforms, floating tags, test reports and one SPDX SBOM per variant and
+#    platform (sbom-<platform> for run, sbom-build-<platform> for build).
+# shellcheck source=lib.sh
+source "$(dirname "$0")/lib.sh"
+
+[ $# -ge 1 ] || die "usage: $0 <image-dir> --out DIR [--override-revision] [--releases FILE] [--rc-suffix S]"
+DIR="$(image_dir "$1")"; shift
+OUT="" OVERRIDE=false RELEASES="" RC_SUFFIX=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --out) OUT="$2"; shift 2 ;;
+    --override-revision) OVERRIDE=true; shift ;;
+    --releases) RELEASES="$2"; shift 2 ;;
+    --rc-suffix) RC_SUFFIX="$2"; shift 2 ;;
+    *) die "unknown option $1" ;;
+  esac
+done
+[ -n "$OUT" ] || die "--out is required"
+mkdir -p "$OUT/reports" "$OUT/sbom"
+OUT="$(cd "$OUT" && pwd)"
+cd "$REPO_ROOT" || exit 1
+
+check_layout "$DIR"
+INFO="$(image_info "$DIR")"
+NAME="$(jq -r .name <<<"$INFO")"
+TAG="$(jq -r .tag <<<"$INFO")"
+PLATFORMS="$(jq -r '.platforms | join(",")' <<<"$INFO")"
+RELEASE_REF="$RELEASE_REGISTRY/$NAME:$TAG"
+RC_SUFFIX="${RC_SUFFIX:--rc-$(git rev-parse --short=7 HEAD)}"
+
+VARIANTS="$(jq -r '.variants[] | "\(.variant)|\(.suffix)"' <<<"$INFO")"
+
+# 1. immutability
+while IFS='|' read -r variant suffix; do
+  ref="$RELEASE_REF$suffix"
+  if ref_exists "$ref"; then
+    if $OVERRIDE; then
+      annotate warning "$DIR/compose.yaml" 1 "override" "$ref already exists and will be overwritten (override_revision)"
+    else
+      annotate error "$DIR/compose.yaml" 1 "already released" \
+        "$ref already exists. Releases are immutable: bump the revision in $DIR/compose.yaml."
+      exit 17
+    fi
+  fi
+done <<<"$VARIANTS"
+
+# 2. build the candidates (one per variant)
+bash scripts/build "$DIR" --registry "$SNAPSHOT_REGISTRY" --push --tag-suffix "$RC_SUFFIX" \
+  --metadata-file "$OUT/build-metadata.json" >"$OUT/candidates.txt"
+
+# 3. test every variant on every platform
+# fd 3, so nothing inside the loop can consume the list from stdin.
+while read -r variant rc_ref <&3; do
+  for platform in ${PLATFORMS//,/ }; do
+    bash scripts/test "$DIR" --variant "$variant" --image "$rc_ref" --platform "$platform" --pull \
+      --report "$OUT/reports/${NAME}-${TAG}-${variant}-${platform//\//-}.json"
+  done
+done 3<"$OUT/candidates.txt"
+
+# Registry writes, retried: the first push to an image that doesn't exist yet in the registry
+# creates its package, and GHCR can deny the writes that follow for a short while
+# ("permission_denied: write_package"). Writing the same digest to the same tags again is safe.
+imagetools_create() {
+  local attempt
+  for attempt in 1 2 3 4 5; do
+    if docker buildx imagetools create "$@" >&2; then return 0; fi
+    [ "$attempt" -lt 5 ] || break
+    warn "registry write failed (attempt $attempt of 5); retrying in $((attempt * 15))s"
+    sleep $((attempt * 15))
+  done
+  die "registry write failed: docker buildx imagetools create $*"
+}
+
+# 4. promote, 5. floating tags, 6. SBOMs: per variant
+FLOATING="$(python3 scripts/release-tool.py floating-tags --tag "$NAME@$TAG" ${RELEASES:+--releases "$RELEASES"})"
+VARIANTS_JSON="[]"
+while IFS='|' read -r variant suffix; do
+  rc_ref="$(awk -v v="$variant" '$1 == v { print $2 }' "$OUT/candidates.txt")"
+  ref="$RELEASE_REF$suffix"
+  # The run variant is also published with an explicit -run suffix.
+  aliases=("$ref"); [ "$variant" = run ] && aliases+=("$RELEASE_REF-run")
+  args=(); for t in "${aliases[@]}"; do args+=(--tag "$t"); done
+  log "Promoting $rc_ref to ${aliases[*]}"
+  imagetools_create "${args[@]}" "$rc_ref"
+  digest="sha256:$(docker buildx imagetools inspect --raw "$ref" | shasum -a 256 | cut -d' ' -f1)"
+
+  floating=()
+  for t in ${FLOATING//,/ }; do
+    floating+=("$t$suffix"); [ "$variant" = run ] && floating+=("$t-run")
+  done
+  if [ ${#floating[@]} -gt 0 ]; then
+    args=(); for t in "${floating[@]}"; do args+=(--tag "$RELEASE_REGISTRY/$NAME:$t"); done
+    log "Moving floating tags: ${floating[*]}"
+    imagetools_create "${args[@]}" "$ref@$digest"
+  fi
+
+  prefix="sbom-"; [ "$variant" = run ] || prefix="sbom-$variant-"
+  for platform in ${PLATFORMS//,/ }; do
+    sbom="$OUT/sbom/$prefix${platform//\//-}.spdx.json"
+    docker buildx imagetools inspect "$ref" --format "{{ json (index .SBOM \"$platform\").SPDX }}" >"$sbom"
+    [ "$(jq -r '.spdxVersion // empty' "$sbom")" != "" ] || die "no SBOM attestation found for $ref ($platform)"
+  done
+
+  VARIANTS_JSON="$(jq -c --arg v "$variant" --arg ref "$ref" --arg d "$digest" --arg rc "$rc_ref" \
+    --arg tags "$(IFS=,; echo "${aliases[*]##*:},${floating[*]:-}" | sed 's/,$//')" \
+    '. + [{variant: $v, ref: $ref, digest: $d, candidate: $rc, tags: ($tags | split(",") | map(select(. != "")))}]' \
+    <<<"$VARIANTS_JSON")"
+done <<<"$VARIANTS"
+
+# 6. outputs (top-level fields describe the run variant)
+jq -n --arg dir "$DIR" --arg name "$NAME" --arg tag "$TAG" --arg platforms "$PLATFORMS" --arg floating "$FLOATING" \
+  --argjson variants "$VARIANTS_JSON" \
+  '($variants[] | select(.variant == "run")) as $run
+   | {dir: $dir, name: $name, tag: $tag, release_tag: "\($name)@\($tag)", ref: $run.ref, digest: $run.digest,
+      platforms: $platforms, floating: $floating, candidate: $run.candidate, variants: $variants}' >"$OUT/release.json"
+log "Released $NAME:$TAG ($(jq -r '[.variants[] | "\(.variant) \(.digest[7:19])"] | join(", ")' "$OUT/release.json")) for $PLATFORMS; floating: ${FLOATING:-none}"
+cat "$OUT/release.json"
