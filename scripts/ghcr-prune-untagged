@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Delete the untagged GHCR versions of a container package that no tagged version references.
+# Deleting a tagged multi-arch index leaves its per-platform and attestation manifests behind
+# as untagged versions; this removes them. Needs GH_TOKEN with packages:write and a docker login
+# to ghcr.io (to read the tagged indexes).
+#
+#   scripts/ghcr-prune-untagged <org> <package> [--dry-run] [--min-age SECONDS]
+#
+# Untagged versions younger than --min-age (default 3600) are kept: a build that is still
+# pushing has uploaded its platform manifests but not yet the index that tags them.
+# shellcheck source=lib.sh
+source "$(dirname "$0")/lib.sh"
+
+[ $# -ge 2 ] || die "usage: $0 <org> <package> [--dry-run] [--min-age SECONDS]"
+ORG="$1" PACKAGE="$2"
+shift 2
+DRY="" MIN_AGE=3600
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run) DRY=1 ;;
+    --min-age) MIN_AGE="$2"; shift ;;
+    *) die "unknown argument: $1" ;;
+  esac
+  shift
+done
+ENC="${PACKAGE//\//%2F}"
+
+versions="$(gh api --paginate "orgs/$ORG/packages/container/$ENC/versions" 2>/dev/null | jq -s 'add // []')" || {
+  log "package $PACKAGE not found in $ORG; nothing to prune"
+  exit 0
+}
+
+# Every digest referenced by a tagged index (platform images and their attestations).
+referenced="$(
+  jq -r '.[] | select((.metadata.container.tags | length) > 0) | .name' <<<"$versions" |
+    while read -r digest; do
+      docker buildx imagetools inspect --raw "ghcr.io/$ORG/$PACKAGE@$digest" | jq -r '.manifests[]?.digest'
+    done | sort -u | jq -R . | jq -cs .
+)"
+
+jq -r --argjson ref "$referenced" --argjson age "$MIN_AGE" '
+  .[] | select((.metadata.container.tags | length) == 0)
+      | select(.name as $d | $ref | index($d) | not)
+      | select((.created_at | fromdateiso8601) < (now - $age))
+      | "\(.id)\t\(.name)"' <<<"$versions" |
+  while IFS=$'\t' read -r id digest; do
+    if [ -n "$DRY" ]; then
+      log "would delete untagged $PACKAGE version $id ($digest)"
+    else
+      # GitHub refuses to delete the last version of a package (HTTP 400): keep it and go on.
+      if ! gh api -X DELETE "orgs/$ORG/packages/container/$ENC/versions/$id" >/dev/null; then
+        warn "could not delete $PACKAGE version $id (GitHub keeps the last version of a package)"
+        continue
+      fi
+      log "deleted untagged $PACKAGE version $id ($digest)"
+    fi
+  done
