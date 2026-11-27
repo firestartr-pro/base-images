@@ -1,0 +1,251 @@
+#!/usr/bin/env bash
+# Run every image check, exactly as CI does:
+#   structure  container-structure-test (labels, user, no shell/apk, runtime works):
+#              container-structure-test.yaml for the run variant, container-structure-test.build.yaml
+#              for the build variant
+#   pins       every package installed in the image is pinned in the Dockerfile (in the variant's
+#              stages), and vice versa
+#   dockle     CIS Docker benchmark image linter
+#   trivy      CRITICAL vulnerabilities with a fix available fail the run
+#   smoke      runs smoke-test.* with --read-only, --cap-drop ALL, no-new-privileges, uid 65532,
+#              or builds smoke/Dockerfile as an app on the image and runs that the same way
+#              (run variant only; the build variant's commands are covered by its structure tests)
+#
+#   scripts/test <image-dir> [--variant run|build] [--image REF] [--platform P] [--report FILE] [--pull]
+#
+# Defaults: the run variant, the locally built image (scripts/build) for the native platform.
+# --pull pulls REF for the platform first (CI tests the pushed snapshot).
+# --report writes a JSON summary of the results (used for the PR comment).
+# shellcheck source=lib.sh
+source "$(dirname "$0")/lib.sh"
+
+[ $# -ge 1 ] || die "usage: $0 <image-dir> [--variant run|build] [--image REF] [--platform P] [--report FILE] [--pull]"
+DIR="$(image_dir "$1")"; shift
+VARIANT=run IMAGE="" PLATFORM="" REPORT="" PULL=false
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --variant) VARIANT="$2"; shift 2 ;;
+    --image) IMAGE="$2"; shift 2 ;;
+    --platform) PLATFORM="$2"; shift 2 ;;
+    --report) REPORT="$2"; shift 2 ;;
+    --pull) PULL=true; shift ;;
+    *) die "unknown option $1" ;;
+  esac
+done
+
+INFO="$(image_info "$DIR")"
+NAME="$(jq -r .name <<<"$INFO")"
+SUFFIX="$(jq -r --arg v "$VARIANT" '.variants[] | select(.variant == $v) | .suffix' <<<"$INFO")"
+jq -e --arg v "$VARIANT" 'any(.variants[]; .variant == $v)' <<<"$INFO" >/dev/null || die "$DIR has no $VARIANT variant"
+IMAGE="${IMAGE:-$LOCAL_REGISTRY/$NAME:$(jq -r .tag <<<"$INFO")$SUFFIX}"
+CST_CONFIG="$DIR/container-structure-test.yaml"
+[ "$VARIANT" = run ] || CST_CONFIG="$DIR/container-structure-test.$VARIANT.yaml"
+PLATFORM="${PLATFORM:-linux/$(docker version --format '{{.Server.Arch}}')}"
+DOCKERFILE="$DIR/Dockerfile"
+cd "$REPO_ROOT" || exit 1
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+RESULTS="$WORK/results.jsonl"
+: >"$RESULTS"
+
+record() { # check status(pass|fail|skip) detail
+  jq -cn --arg c "$1" --arg s "$2" --arg d "$3" '{check: $c, status: $s, detail: $d}' >>"$RESULTS"
+  case "$2" in
+    pass) log "$1: pass${3:+ ($3)}" ;;
+    skip) log "$1: skipped${3:+ ($3)}" ;;
+    *) warn "$1: FAIL${3:+ ($3)}" ;;
+  esac
+}
+
+# Smoke test from smoke/Dockerfile, for images that can't run a script by themselves (a compiled
+# language's run variant has no interpreter; nginx serves, it doesn't run scripts). The folder is
+# built as an app on the image under test: RUN_IMAGE is that image and BUILD_IMAGE its build variant
+# of the same tag (if the image has one), where the app is compiled. The app then runs hardened:
+# - without x-smoke.probes in compose.yaml, it tests itself and must exit 0 (last line = detail);
+# - with probes, it's a server: each probe's path is requested on x-smoke.port (default 8080) from
+#   a client container in its network namespace, and the response must match the probe's `expect`.
+smoke_app() {
+  local tag build_ref="" app cid port n i url expect out
+  tag="$(jq -r .tag <<<"$INFO")"
+  if jq -e 'any(.variants[]; .variant == "build")' <<<"$INFO" >/dev/null; then
+    # The build variant's tag is the run variant's plus -build, before any snapshot/candidate suffix.
+    build_ref="${IMAGE/:$tag/:$tag-build}"
+    if $PULL; then docker pull -q --platform "$PLATFORM" "$build_ref" >/dev/null; fi
+    if ! docker image inspect "$build_ref" >/dev/null 2>&1; then
+      record smoke fail "$build_ref not found (the smoke app is compiled on the build variant)"
+      return
+    fi
+  fi
+  app="$LOCAL_REGISTRY/smoke-$NAME:$tag"
+  log "smoke app $DIR/smoke on $IMAGE${build_ref:+ (build variant: $build_ref)}"
+  # The docker-driver builder (named after the Docker context) sees the locally loaded images.
+  if ! docker buildx build --builder "$(docker context show)" --load --platform "$PLATFORM" \
+      --build-arg "RUN_IMAGE=$IMAGE" --build-arg "BUILD_IMAGE=$build_ref" \
+      -t "$app" "$REPO_ROOT/$DIR/smoke" >"$WORK/smoke-build.txt" 2>&1; then
+    cat "$WORK/smoke-build.txt" >&2
+    annotate error "$DIR/smoke/Dockerfile" 1 "smoke test" "$(tail -3 "$WORK/smoke-build.txt")"
+    record smoke fail "the smoke app did not build"
+    return
+  fi
+
+  n="$(jq '.smoke.probes // [] | length' <<<"$INFO")"
+  if [ "$n" -eq 0 ]; then
+    if docker run --rm "${HARDENED[@]}" "$app" >"$WORK/smoke.txt" 2>&1; then
+      record smoke pass "$(tail -1 "$WORK/smoke.txt")"
+    else
+      cat "$WORK/smoke.txt" >&2
+      annotate error "$DIR/smoke/Dockerfile" 1 "smoke test" "$(tail -3 "$WORK/smoke.txt")"
+      record smoke fail "$(tail -1 "$WORK/smoke.txt")"
+    fi
+    return
+  fi
+
+  port="$(jq -r '.smoke.port // 8080' <<<"$INFO")"
+  cid="$(docker run -d --rm "${HARDENED[@]}" "$app")"
+  for i in $(seq 0 $((n - 1))); do
+    url="http://127.0.0.1:$port$(jq -r ".smoke.probes[$i].path" <<<"$INFO")"
+    expect="$(jq -r ".smoke.probes[$i].expect" <<<"$INFO")"
+    # shellcheck disable=SC2016 # expanded by the client's shell
+    if ! out="$(docker run --rm --network "container:$cid" --entrypoint /bin/sh "$PROBE_IMAGE" -c \
+        'for i in $(seq 40); do wget -qO- "$1" 2>/dev/null && exit 0; sleep 0.25; done; wget -O- "$1"' _ "$url" 2>&1)" ||
+       ! grep -qE "$expect" <<<"$out"; then
+      docker logs "$cid" >"$WORK/smoke.txt" 2>&1 || true
+      docker stop -t 1 "$cid" >/dev/null 2>&1 || true
+      cat "$WORK/smoke.txt" >&2
+      annotate error "$DIR/compose.yaml" 1 "smoke test" "GET $url: expected /$expect/, got: $(head -c 300 <<<"$out")"
+      record smoke fail "GET $url: expected /$expect/"
+      return
+    fi
+  done
+  if [ "$(docker inspect -f '{{.State.Running}}' "$cid" 2>/dev/null)" != true ]; then
+    record smoke fail "the server exited during the probes"
+    return
+  fi
+  docker stop -t 2 "$cid" >/dev/null
+  record smoke pass "$n requests answered by the hardened server"
+}
+
+if $PULL; then
+  log "Pulling $IMAGE for $PLATFORM"
+  docker pull -q --platform "$PLATFORM" "$IMAGE" >/dev/null
+fi
+docker image inspect "$IMAGE" >/dev/null 2>&1 || die "$IMAGE not found locally; run bash scripts/build $DIR first"
+
+# Tar of the image for the platform: dockle and trivy read it without registry credentials.
+TAR="$WORK/image.tar"
+# (The classic Docker image store holds one platform per tag and may reject --platform.)
+docker image save --platform "$PLATFORM" -o "$TAR" "$IMAGE" 2>/dev/null || docker image save -o "$TAR" "$IMAGE"
+
+# --- structure -------------------------------------------------------------------------
+log "container-structure-test on $IMAGE ($PLATFORM, $VARIANT variant)"
+if [ ! -f "$CST_CONFIG" ]; then
+  record structure fail "no $(basename "$CST_CONFIG") in $DIR"
+elif "$(cst_bin)" test --image "$IMAGE" --platform "$PLATFORM" --config "$CST_CONFIG" \
+  --output text >"$WORK/cst.txt" 2>&1; then
+  record structure pass "$(grep -Eo 'Passes: +[0-9]+' "$WORK/cst.txt" | tr -s ' ')"
+else
+  cat "$WORK/cst.txt" >&2
+  grep -E '^--- FAIL|^Error:' "$WORK/cst.txt" | while read -r line; do
+    annotate error "$CST_CONFIG" 1 "container-structure-test" "$line"
+  done
+  record structure fail "$(grep -Eo 'Failures: +[0-9]+' "$WORK/cst.txt" | tr -s ' ')"
+fi
+
+# --- pins ------------------------------------------------------------------------------
+CID="$(docker create --platform "$PLATFORM" "$IMAGE" /x)"
+docker cp "$CID:/lib/apk/db/installed" "$WORK/installed" >/dev/null
+docker rm "$CID" >/dev/null
+awk '/^P:/{p=substr($0,3)} /^V:/{print p "=" substr($0,3)}' "$WORK/installed" | sort >"$WORK/installed.pins"
+# shellcheck disable=SC2046 # the stage names are words
+dockerfile_pins "$DOCKERFILE" $(variant_stages "$VARIANT") >"$WORK/dockerfile.pins"
+if diff -u "$WORK/dockerfile.pins" "$WORK/installed.pins" >"$WORK/pins.diff"; then
+  record pins pass "$(wc -l <"$WORK/installed.pins" | tr -d ' ') packages, all pinned"
+else
+  cat "$WORK/pins.diff" >&2
+  annotate error "$DOCKERFILE" 1 "unpinned packages" \
+    "Installed packages differ from the Dockerfile pins: $(grep -E '^[+-][a-z]' "$WORK/pins.diff" | tr '\n' ' '). Run bash scripts/wolfi-lock $DIR"
+  record pins fail "installed packages differ from the pins"
+fi
+
+# --- dockle ----------------------------------------------------------------------------
+# Base images have no application, so CIS-DI-0006 (HEALTHCHECK) does not apply;
+# CIS-DI-0005 (Docker Content Trust) is replaced by the SBOM/provenance attestations.
+docker run --rm -v "$WORK:/work" "$DOCKLE_IMAGE" --input /work/image.tar \
+  --exit-code 1 --exit-level warn --format json --output /work/dockle.json \
+  --ignore CIS-DI-0006 --ignore CIS-DI-0005 >/dev/null 2>&1 && dockle_rc=0 || dockle_rc=$?
+if [ ! -s "$WORK/dockle.json" ]; then
+  record dockle fail "dockle did not run (exit $dockle_rc)"
+else
+  jq -r '.details[] | select(.level != "PASS" and .level != "SKIP") | "\(.level)\t\(.code)\t\(.title): \(.alerts | join("; "))"' \
+    "$WORK/dockle.json" >"$WORK/dockle.txt"
+  while IFS=$'\t' read -r level code msg; do
+    case "$level" in FATAL|WARN) sev=error ;; *) sev=notice ;; esac
+    annotate "$sev" "$DOCKERFILE" 1 "dockle $code" "$msg"
+  done <"$WORK/dockle.txt"
+  if [ "$dockle_rc" -eq 0 ]; then
+    record dockle pass "$(grep -cE '^INFO' "$WORK/dockle.txt" || true) info"
+  else
+    record dockle fail "$(grep -cE '^(FATAL|WARN)' "$WORK/dockle.txt") fatal/warn findings"
+  fi
+fi
+
+# --- trivy -----------------------------------------------------------------------------
+mkdir -p "$REPO_ROOT/.tools/trivy-cache"
+docker run --rm -v "$WORK:/work" -v "$REPO_ROOT/.tools/trivy-cache:/root/.cache/trivy" "$TRIVY_IMAGE" \
+  image --quiet --input /work/image.tar --scanners vuln --format json --output /work/trivy.json \
+  --severity CRITICAL,HIGH >/dev/null 2>&1 || { record trivy fail "trivy did not run"; TRIVY_FAILED=true; }
+if [ -z "${TRIVY_FAILED:-}" ]; then
+  jq -r '[.Results[]?.Vulnerabilities[]?] | .[] |
+         "\(.Severity)\t\(.VulnerabilityID)\t\(.PkgName) \(.InstalledVersion) -> \(.FixedVersion // "no fix")\t\(.Title // "")"' \
+    "$WORK/trivy.json" | sort -u >"$WORK/trivy.txt"
+  blocking=0
+  while IFS=$'\t' read -r sev id pkg title; do
+    if [ "$sev" = CRITICAL ] && ! grep -q 'no fix' <<<"$pkg"; then
+      blocking=$((blocking + 1)); level=error
+    else
+      level=warning
+    fi
+    annotate "$level" "$DOCKERFILE" 1 "trivy $sev $id" "$pkg $title"
+  done <"$WORK/trivy.txt"
+  summary="$(cut -f1 "$WORK/trivy.txt" | sort | uniq -c | awk '{printf "%s %s, ", $1, $2}' | sed 's/, $//')"
+  if [ "$blocking" -eq 0 ]; then
+    record trivy pass "${summary:-no HIGH/CRITICAL}; 0 fixable CRITICAL"
+  else
+    record trivy fail "$blocking fixable CRITICAL ($summary)"
+  fi
+fi
+
+# --- smoke -----------------------------------------------------------------------------
+SMOKE="$(find "$DIR" -maxdepth 1 -name 'smoke-test.*' | head -1)"
+# shellcheck disable=SC2054 # the commas are tmpfs mount options, not array separators
+HARDENED=(--platform "$PLATFORM" --pull never --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m
+  --cap-drop ALL --security-opt no-new-privileges --user 65532:65532)
+if [ "$VARIANT" != run ]; then
+  record smoke skip "run variant only"
+elif [ -f "$DIR/smoke/Dockerfile" ]; then
+  smoke_app
+elif [ -z "$SMOKE" ]; then
+  record smoke fail "no smoke-test.* or smoke/Dockerfile in $DIR"
+else
+  log "smoke test $(basename "$SMOKE") with --read-only --cap-drop ALL --security-opt no-new-privileges"
+  if docker run --rm "${HARDENED[@]}" \
+      -v "$REPO_ROOT/$SMOKE:/smoke/$(basename "$SMOKE"):ro" \
+      "$IMAGE" "/smoke/$(basename "$SMOKE")" >"$WORK/smoke.txt" 2>&1; then
+    record smoke pass "$(tail -1 "$WORK/smoke.txt")"
+  else
+    cat "$WORK/smoke.txt" >&2
+    annotate error "$SMOKE" 1 "smoke test" "$(tail -3 "$WORK/smoke.txt")"
+    record smoke fail "$(tail -1 "$WORK/smoke.txt")"
+  fi
+fi
+
+# --- summary ---------------------------------------------------------------------------
+if [ -n "$REPORT" ]; then
+  jq -s --arg image "$IMAGE" --arg platform "$PLATFORM" --arg dir "$DIR" --arg variant "$VARIANT" \
+    '{dir: $dir, variant: $variant, image: $image, platform: $platform, checks: .}' "$RESULTS" >"$REPORT"
+fi
+if grep -q '"status":"fail"' "$RESULTS"; then
+  die "checks failed for $IMAGE ($PLATFORM)"
+fi
+log "all checks passed for $IMAGE ($PLATFORM)"
