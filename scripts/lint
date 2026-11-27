@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Lint an image folder (or the whole repo with --all), exactly as CI does:
+#   hadolint    on the Dockerfile (config: .hadolint.yaml; DL3018 enforces pinned apk versions) and
+#               smoke/Dockerfile,
+#               and on templates/*/Dockerfile with --all
+#   shell       shellcheck on every shell script in the folder (and on scripts/ with --all)
+#   layout      folder matches the image name/version declared in compose.yaml
+#   actionlint  on .github/workflows (with --all)
+# Findings are printed as GitHub annotations when running in Actions.
+#
+#   scripts/lint <image-dir>...
+#   scripts/lint --all
+# shellcheck source=lib.sh
+source "$(dirname "$0")/lib.sh"
+
+[ $# -ge 1 ] || die "usage: $0 <image-dir>... | --all"
+cd "$REPO_ROOT" || exit 1
+DIRS=""
+SCRIPTS=""
+if [ "$1" = "--all" ]; then
+  DIRS="$(all_image_dirs)"
+  SCRIPTS="$(grep -rlE '^#!/usr/bin/env bash|^#!/bin/(ba)?sh' scripts | sort)"
+else
+  for d in "$@"; do DIRS="$DIRS $(image_dir "$d")"; done
+fi
+
+failed=0
+
+hadolint_file() { # dockerfile; prints the findings as annotations, fails on warnings and errors
+  local file="$1" out n rc=0
+  out="$(docker run --rm -i -v "$REPO_ROOT/.hadolint.yaml:/.config/hadolint.yaml:ro" "$HADOLINT_IMAGE" \
+    hadolint --format json - <"$file" || true)"
+  n="$(jq 'length' <<<"$out" 2>/dev/null || echo parse-error)"
+  if [ "$n" = "parse-error" ]; then
+    annotate error "$file" 1 "hadolint" "$out"; rc=1
+  elif [ "$n" -gt 0 ]; then
+    jq -r '.[] | "\(.level)\t\(.line)\t\(.code)\t\(.message)"' <<<"$out" |
+      while IFS=$'\t' read -r level line code msg; do
+        case "$level" in error | warning) sev=error ;; *) sev=notice ;; esac
+        annotate "$sev" "$file" "$line" "hadolint $code" "$msg"
+      done
+    if jq -e 'any(.level == "error" or .level == "warning")' <<<"$out" >/dev/null; then rc=1; fi
+  fi
+  log "hadolint $file: $n finding(s)"
+  return "$rc"
+}
+mkdir -p "$REPO_ROOT/.tools"
+for dir in $DIRS; do
+  # layout
+  if ! (check_layout "$dir") 2>"$REPO_ROOT/.tools/layout.err"; then
+    annotate error "$dir/compose.yaml" 1 "layout" "$(sed 's/\x1b\[[0-9;]*m//g' "$REPO_ROOT/.tools/layout.err")"
+    failed=1
+  fi
+
+  hadolint_file "$dir/Dockerfile" || failed=1
+  if [ -f "$dir/smoke/Dockerfile" ]; then hadolint_file "$dir/smoke/Dockerfile" || failed=1; fi
+
+  # shell scripts inside the image folder
+  for f in $(find "$dir" -type f -name '*.sh' | sort); do SCRIPTS="$SCRIPTS $f"; done
+done
+
+# Dockerfile templates (templates/<name>/Dockerfile)
+if [ "$1" = "--all" ]; then
+  for f in templates/*/Dockerfile; do
+    [ -f "$f" ] || continue
+    hadolint_file "$f" || failed=1
+  done
+fi
+
+if [ -n "$(echo "$SCRIPTS" | tr -d ' \n')" ]; then
+  # shellcheck disable=SC2086 # word splitting is the point: one argument per file
+  out="$(docker run --rm -v "$REPO_ROOT:/mnt:ro" -w /mnt "$SHELLCHECK_IMAGE" \
+    --severity=style --format=json1 $SCRIPTS || true)"
+  n="$(jq '.comments | length' <<<"$out")"
+  if [ "$n" -gt 0 ]; then
+    jq -r '.comments[] | "\(.level)\t\(.file)\t\(.line)\tSC\(.code)\t\(.message)"' <<<"$out" |
+      while IFS=$'\t' read -r level file line code msg; do
+        case "$level" in error | warning) sev=error ;; *) sev=warning ;; esac
+        annotate "$sev" "$file" "$line" "shellcheck $code" "$msg"
+      done
+    failed=1
+  fi
+  log "shellcheck: $n finding(s) in $(echo "$SCRIPTS" | wc -w | tr -d ' ') file(s)"
+fi
+
+if [ "${1:-}" = "--all" ] && [ -d .github/workflows ]; then
+  out="$(docker run --rm -v "$REPO_ROOT:/repo:ro" -w /repo "$ACTIONLINT_IMAGE" -format '{{json .}}' 2>/dev/null || true)"
+  n="$(jq 'length' <<<"${out:-[]}")"
+  if [ "$n" -gt 0 ]; then
+    jq -r '.[] | "\(.filepath)\t\(.line)\t\(.kind)\t\(.message)"' <<<"$out" |
+      while IFS=$'\t' read -r file line kind msg; do annotate error "$file" "$line" "actionlint $kind" "$msg"; done
+    failed=1
+  fi
+  log "actionlint: $n finding(s)"
+fi
+
+[ "$failed" -eq 0 ] || die "lint failed"
+log "lint passed"
