@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Delete the GHCR package versions of a container package whose tags match a regex.
+# Used to clean PR snapshots and release candidates. Needs GH_TOKEN with packages:write.
+#
+#   scripts/ghcr-delete-tags <org> <package> <tag-regex> [--dry-run]
+#   e.g. scripts/ghcr-delete-tags firestartr-pro base-images-snapshots/python '-pr12(-[0-9a-f]{7})?$'
+#
+# A version is deleted only if ALL its tags match, so a shared manifest is never removed.
+# shellcheck source=lib.sh
+source "$(dirname "$0")/lib.sh"
+
+[ $# -ge 3 ] || die "usage: $0 <org> <package> <tag-regex> [--dry-run]"
+ORG="$1" PACKAGE="$2" REGEX="$3" DRY="${4:-}"
+ENC="${PACKAGE//\//%2F}"
+
+versions="$(gh api --paginate "orgs/$ORG/packages/container/$ENC/versions" 2>/dev/null)" || {
+  log "package $PACKAGE not found in $ORG; nothing to delete"
+  exit 0
+}
+jq -r --arg re "$REGEX" '
+  .[] | select((.metadata.container.tags | length) > 0)
+      | select(all(.metadata.container.tags[]; test($re)))
+      | "\(.id)\t\(.metadata.container.tags | join(","))"' <<<"$versions" |
+  while IFS=$'\t' read -r id tags; do
+    if [ "$DRY" = "--dry-run" ]; then
+      log "would delete $PACKAGE version $id ($tags)"
+    else
+      # GitHub refuses to delete the last version of a package (HTTP 400): keep it and go on.
+      if ! gh api -X DELETE "orgs/$ORG/packages/container/$ENC/versions/$id" >/dev/null; then
+        warn "could not delete $PACKAGE version $id (GitHub keeps the last version of a package)"
+        continue
+      fi
+      log "deleted $PACKAGE version $id ($tags)"
+    fi
+  done
