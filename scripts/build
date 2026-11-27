@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Build an image exactly like the pipelines do: `docker buildx bake` over the folder's
+# compose.yaml, plus the dynamic OCI labels and the SBOM + provenance attestations.
+# Every variant of the folder is built: run as <version>-r<rev>, build as <version>-r<rev>-build.
+#
+#   scripts/build <image-dir>                       local: native platform, loaded into Docker
+#   scripts/build <image-dir> --platform linux/amd64,linux/arm64
+#   scripts/build <image-dir> --registry R --push   CI: all platforms of compose.yaml, pushed
+#   scripts/build <image-dir> --registry R --push --tag-suffix -pr12 --tag-suffix -pr12-abc1234
+#
+# Options:
+#   --registry R       registry/namespace (default: local/base-images, i.e. nothing is pushed)
+#   --push             push to the registry (otherwise the image is loaded into the local Docker)
+#   --platform P       comma-separated platforms (default: native when loading, compose.yaml when pushing)
+#   --tag-suffix S     tag as <version>-r<rev>[-build]<S> instead; repeatable (snapshots, candidates)
+#   --metadata-file F  write the buildx metadata (digest, ...) to F
+# Prints "<variant> <reference>" on stdout for every pushed/loaded reference, one per line.
+# shellcheck source=lib.sh
+source "$(dirname "$0")/lib.sh"
+
+[ $# -ge 1 ] || die "usage: $0 <image-dir> [--registry R] [--push] [--platform P] [--tag-suffix S]... [--metadata-file F]"
+DIR="$(image_dir "$1")"; shift
+REGISTRY="$LOCAL_REGISTRY" PUSH=false PLATFORM="" SUFFIXES="" METADATA=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --registry) REGISTRY="$2"; shift 2 ;;
+    --push) PUSH=true; shift ;;
+    --platform) PLATFORM="$2"; shift 2 ;;
+    --tag-suffix) SUFFIXES="$SUFFIXES $2"; shift 2 ;;
+    --metadata-file) METADATA="$2"; shift 2 ;;
+    *) die "unknown option $1" ;;
+  esac
+done
+
+check_layout "$DIR"
+INFO="$(image_info "$DIR")"
+NAME="$(jq -r .name <<<"$INFO")"
+TAG="$(jq -r .tag <<<"$INFO")"
+VERSION="$(jq -r .version <<<"$INFO")"
+
+if [ -z "$PLATFORM" ]; then
+  if $PUSH; then
+    PLATFORM="$(jq -r '.platforms | join(",")' <<<"$INFO")"
+  else
+    PLATFORM="linux/$(docker version --format '{{.Server.Arch}}')"
+  fi
+fi
+
+# Pins must be complete before anything is built.
+[ -n "$(dockerfile_pins "$REPO_ROOT/$DIR/Dockerfile")" ] || die "$DIR/Dockerfile has no pinned packages"
+
+# Dynamic OCI labels: where the image comes from. Reproducible: no wall-clock time.
+cd "$REPO_ROOT" || exit 1
+REMOTE="$(git remote get-url origin 2>/dev/null | sed -E 's#^git@github.com:#https://github.com/#; s#\.git$##' || true)"
+REMOTE="${REMOTE:-https://github.com/firestartr-pro/base-images}"
+COMMIT="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
+if [ -n "$(git status --porcelain -- "$DIR" 2>/dev/null)" ]; then
+  $PUSH && in_github && die "$DIR has uncommitted changes"
+  COMMIT="$COMMIT-dirty"
+fi
+EPOCH="$(git log -1 --format=%ct 2>/dev/null || date +%s)"
+CREATED="$(date -u -r "$EPOCH" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "@$EPOCH" +%Y-%m-%dT%H:%M:%SZ)"
+
+ARGS=(
+  --file compose.yaml
+  --set "*.platform=$PLATFORM"
+  --set "*.labels.org.opencontainers.image.source=$REMOTE"
+  --set "*.labels.org.opencontainers.image.revision=$COMMIT"
+  --set "*.labels.org.opencontainers.image.created=$CREATED"
+  --set "*.labels.org.opencontainers.image.documentation=$REMOTE/blob/${COMMIT%-dirty}/$DIR/README.md"
+  --set "*.attest=type=sbom"
+  --set "*.attest=type=provenance,mode=max"
+  --set "*.args.SOURCE_DATE_EPOCH=$EPOCH"
+)
+# Per variant: its tags (the bake target is the compose service) and its version labels.
+SUFFIX_LIST=("")
+if [ -n "$SUFFIXES" ]; then SUFFIX_LIST=(); for s in $SUFFIXES; do SUFFIX_LIST+=("$s"); done; fi
+OUTPUT=()
+# "|"-separated: the run variant's suffix is empty, which whitespace splitting would drop.
+while IFS='|' read -r variant suffix service; do
+  ARGS+=(--set "$service.labels.org.opencontainers.image.ref.name=$NAME:$TAG$suffix"
+         --set "$service.labels.org.opencontainers.image.version=$TAG$suffix")
+  for s in "${SUFFIX_LIST[@]}"; do
+    ARGS+=(--set "$service.tags=$REGISTRY/$NAME:$TAG$suffix$s")
+    OUTPUT+=("$variant $REGISTRY/$NAME:$TAG$suffix$s")
+  done
+done < <(jq -r '.variants[] | "\(.variant)|\(.suffix)|\(.service)"' <<<"$INFO")
+if $PUSH; then
+  ARGS+=(--push)
+else
+  ARGS+=(--load)
+fi
+
+log "Building $DIR for $PLATFORM (version $VERSION, commit ${COMMIT:0:12}): $(printf '%s\n' "${OUTPUT[@]}" | cut -d' ' -f2 | tr '\n' ' ')"
+# Pushing every variant at once to a package that doesn't exist yet fails for all but the first
+# ("permission_denied: read_package"): the first push creates the package. Push the run variant
+# alone first (the full bake below then reuses its cache), so a new image's first push works.
+if $PUSH && [ "$(jq '.variants | length' <<<"$INFO")" -gt 1 ]; then
+  (cd "$DIR" && SOURCE_DATE_EPOCH="$EPOCH" REGISTRY="$REGISTRY" docker buildx bake "${ARGS[@]}" \
+    "$(jq -r '.variants[0].service' <<<"$INFO")") >&2
+fi
+[ -n "$METADATA" ] && ARGS+=(--metadata-file "$(cd "$(dirname "$METADATA")" && pwd)/$(basename "$METADATA")")
+# bake resolves the compose build context against the working directory.
+(cd "$DIR" && SOURCE_DATE_EPOCH="$EPOCH" REGISTRY="$REGISTRY" docker buildx bake "${ARGS[@]}") >&2
+
+printf '%s\n' "${OUTPUT[@]}"
