@@ -1,0 +1,210 @@
+---
+# FEATURE_NAME: base_images_repo
+# FEATURE_VERSION: feat/base_images_repo
+# FEATURE_URL: https://github.com/prefapp/features/tree/feat/base_images_repo/packages/base_images_repo
+# FEATURE_GIT_SHA: "aa59823f4de75b14b8202e829f08a115cfceb832"
+
+# Verifies every PR. The final job, pr_verify, is the required status check on main.
+# Also runs on pushes to docs/release-* branches: the release workflow verifies its docs commit there
+# before fast-forwarding main to it (scripts/docs-commit). Those runs have no PR, so no comment.
+#
+#   plan     which image folders changed, and whether their revision is already released
+#   lint     hadolint + shellcheck on the whole repo (annotations)
+#   build    multi-arch snapshot of each changed image, every variant ->
+#            <repo>-snapshots/<image>:<tag>[-build]-pr<N>[-<sha>]
+#   test     structure, pins, dockle, trivy, read-only smoke test, per image, variant and platform
+#   comment  one PR comment (replaced on every push): what will be released, snapshot pulls,
+#            check results and the release-notes preview from the PR description
+name: pr-verify
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  push:
+    branches: ["docs/release-*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-verify-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  RELEASE_REGISTRY: ghcr.io/firestartr-pro/base-images
+  SNAPSHOT_REGISTRY: ghcr.io/firestartr-pro/base-images-snapshots
+  PR_NUMBER: ${{ github.event.pull_request.number || 0 }}
+  HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+      dirs: ${{ steps.plan.outputs.dirs }}
+      tests: ${{ steps.plan.outputs.tests }}
+      blocked: ${{ steps.plan.outputs.blocked }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Plan
+        id: plan
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref || 'main' }}
+        run: |
+          git fetch -q origin "$BASE_REF"
+          plan="$(bash scripts/pr-plan "origin/$BASE_REF" --pr "$PR_NUMBER" --sha "$HEAD_SHA")"
+          echo "$plan" | jq .
+          echo "$plan" > plan.json
+          {
+            echo "plan=$plan"
+            echo "dirs=$(jq -c '[.[].dir]' <<<"$plan")"
+            echo "tests=$(jq -c '[.[] | . as $i | $i.variants[] as $v | $i.platforms[] | {dir: $i.dir, variant: $v.variant, platform: .}]' <<<"$plan")"
+            echo "blocked=$(jq 'any(.exists)' <<<"$plan")"
+          } >> "$GITHUB_OUTPUT"
+          jq -r '.[] | select(.exists) | "::error file=\(.dir)/compose.yaml,line=1,title=revision already released::\(.name):\(.tag) already exists in the release registry. Bump the revision in \(.dir)/compose.yaml."' <<<"$plan"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plan
+          path: plan.json
+
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash scripts/lint --all
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.dirs != '[]'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: ${{ fromJSON(needs.plan.outputs.dirs) }}
+    name: build ${{ matrix.dir }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.HEAD_SHA }}
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push snapshot
+        env:
+          DIR: ${{ matrix.dir }}
+        run: |
+          bash scripts/build "$DIR" --registry "$SNAPSHOT_REGISTRY" --push \
+            --tag-suffix "-pr$PR_NUMBER" --tag-suffix "-pr$PR_NUMBER-${HEAD_SHA:0:7}"
+
+  test:
+    needs: [plan, build]
+    if: needs.plan.outputs.dirs != '[]'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.tests) }}
+    name: test ${{ matrix.dir }} ${{ matrix.variant }} (${{ matrix.platform }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.HEAD_SHA }}
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Test snapshot
+        env:
+          DIR: ${{ matrix.dir }}
+          VARIANT: ${{ matrix.variant }}
+          PLATFORM: ${{ matrix.platform }}
+          PLAN: ${{ needs.plan.outputs.plan }}
+        run: |
+          ref="$(jq -r --arg d "$DIR" --arg v "$VARIANT" '.[] | select(.dir == $d) | .snapshots[$v][1]' <<<"$PLAN")"
+          mkdir -p reports
+          bash scripts/test "$DIR" --variant "$VARIANT" --image "$ref" --platform "$PLATFORM" --pull \
+            --report "reports/$(echo "$DIR-$VARIANT-$PLATFORM" | tr '/' '-').json"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-${{ strategy.job-index }}
+          path: reports/
+          if-no-files-found: ignore
+
+  comment:
+    needs: [plan, lint, build, test]
+    if: always() && needs.plan.result == 'success' && github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.HEAD_SHA }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+      - name: Replace the PR comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PLAN: ${{ needs.plan.outputs.plan }}
+        run: |
+          # From the job output, not the artifact: with no image changes the plan is the only
+          # artifact, and download-artifact then unpacks it without its plan/ folder.
+          printf '%s\n' "$PLAN" > plan.json
+          # The description as it is now (an 'edited' event re-runs this to refresh the preview).
+          gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.body // ""' > body.md
+          python3 scripts/release-tool.py pr-comment --plan plan.json --reports artifacts \
+            --body-file body.md --pr "$PR_NUMBER" --sha "$HEAD_SHA" \
+            --repo-url "https://github.com/$REPO" --release-registry "$RELEASE_REGISTRY" \
+            --run-url "$RUN_URL" > comment.md
+          # Delete the previous bot comment(s), then post the new one.
+          gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
+            --jq '.[] | select(.body | contains("<!-- base-images:pr-comment -->")) | .id' |
+            while read -r id; do gh api -X DELETE "repos/$REPO/issues/comments/$id"; done
+          gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file comment.md
+          cat comment.md >> "$GITHUB_STEP_SUMMARY"
+
+  pr_verify:
+    needs: [plan, lint, build, test, comment]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Result
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          BLOCKED: ${{ needs.plan.outputs.blocked }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          if [ "$BLOCKED" = "true" ]; then
+            echo "::error::A changed image's revision is already released. Bump the revision in its compose.yaml."
+            exit 1
+          fi
+          if echo "$RESULTS" | jq -e 'to_entries | any(.value.result == "failure" or .value.result == "cancelled")' >/dev/null; then
+            exit 1
+          fi
