@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# What a PR will release: one JSON object per changed image folder, with
+#   exists             the release tag is already in the release registry (revision not bumped)
+#   new_image          no folder of this image exists on the base branch
+#   new_patch          this version folder doesn't exist on the base branch
+#   previous_revision  the revision on the base branch (same folder), if any
+#   snapshot_refs      where pr-verify pushes this PR's snapshot of the run variant
+#   snapshots          the same per variant: {run: [<tag>-pr<N>, <tag>-pr<N>-<sha>], build: [...]}
+#
+#   scripts/pr-plan <base-ref> --pr N --sha SHA
+# shellcheck source=lib.sh
+source "$(dirname "$0")/lib.sh"
+
+[ $# -eq 5 ] || die "usage: $0 <base-ref> --pr N --sha SHA"
+BASE="$1" PR="$3" SHA="$5"
+cd "$REPO_ROOT" || exit 1
+
+for dir in $(bash scripts/contexts "$BASE" HEAD | jq -r '.[]'); do
+  info="$(image_info "$dir")"
+  name="$(jq -r .name <<<"$info")"; tag="$(jq -r .tag <<<"$info")"
+  exists=false
+  ref_exists "$RELEASE_REGISTRY/$name:$tag" && exists=true
+  new_image=true
+  git ls-tree -d --name-only "$BASE" "images/$name/" | grep -q . && new_image=false
+  new_patch=true previous=null
+  if base_compose="$(git show "$BASE:$dir/compose.yaml" 2>/dev/null)"; then
+    new_patch=false
+    previous="$(sed -nE 's/.*:[0-9][0-9A-Za-z.]*-r([0-9]+)[[:space:]]*$/\1/p' <<<"$base_compose" | head -1)"
+    previous="${previous:-null}"
+  fi
+  jq -c --argjson exists "$exists" --argjson new_image "$new_image" --argjson new_patch "$new_patch" \
+    --argjson previous "$previous" --arg base "$SNAPSHOT_REGISTRY/$name:$tag" --arg pr "-pr$PR" --arg sha "${SHA:0:7}" \
+    '(.variants | map({key: .variant, value: ["\($base)\(.suffix)\($pr)", "\($base)\(.suffix)\($pr)-\($sha)"]}) | from_entries) as $snap
+     | . + {exists: $exists, new_image: $new_image, new_patch: $new_patch, previous_revision: $previous,
+            snapshot_refs: $snap.run, snapshots: $snap}' <<<"$info"
+done | jq -cs .
