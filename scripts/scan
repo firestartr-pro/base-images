@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Trivy scan of a released image (all its platforms) for the nightly security scan.
+# Prints a JSON summary: {ref, platforms: {<p>: [{id, severity, pkg, installed, fixed, title}]}}
+# with the vulnerabilities at or above --severity (default CRITICAL) that have a fix.
+# Extra refs (the -build variant) are scanned too, keyed "<platform> (build)"; a missing extra ref
+# (a release from before the build variant) is skipped.
+#
+#   scripts/scan <ref> [<extra-ref>...] [--severity CRITICAL[,HIGH]]
+# shellcheck source=lib.sh
+source "$(dirname "$0")/lib.sh"
+
+[ $# -ge 1 ] || die "usage: $0 <ref> [<extra-ref>...] [--severity S]"
+REF="$1" SEVERITY="CRITICAL" REFS=("$1"); shift
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --severity) SEVERITY="$2"; shift 2 ;;
+    *) REFS+=("$1"); shift ;;
+  esac
+done
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+mkdir -p "$REPO_ROOT/.tools/trivy-cache"
+
+result='{}'
+for ref in "${REFS[@]}"; do
+  if [ "$ref" != "$REF" ] && ! ref_exists "$ref"; then
+    log "$ref not published; skipped"
+    continue
+  fi
+  label=""; case "$ref" in *-build) label=" (build)" ;; esac
+  platforms="$(docker buildx imagetools inspect --raw "$ref" |
+    jq -r '.manifests[] | select(.platform.os != "unknown") | "\(.platform.os)/\(.platform.architecture)"')"
+  for p in $platforms; do
+    docker pull -q --platform "$p" "$ref" >/dev/null
+    docker image save --platform "$p" -o "$WORK/image.tar" "$ref" 2>/dev/null || docker image save -o "$WORK/image.tar" "$ref"
+    docker run --rm -v "$WORK:/work" -v "$REPO_ROOT/.tools/trivy-cache:/root/.cache/trivy" "$TRIVY_IMAGE" \
+      image --quiet --input /work/image.tar --scanners vuln --ignore-unfixed --severity "$SEVERITY" \
+      --format json --output /work/trivy.json >/dev/null
+    vulns="$(jq '[.Results[]?.Vulnerabilities[]? | {id: .VulnerabilityID, severity: .Severity, pkg: .PkgName,
+                  installed: .InstalledVersion, fixed: .FixedVersion, title: (.Title // "")}] | unique_by(.id + .pkg)' \
+      "$WORK/trivy.json")"
+    result="$(jq --arg p "$p$label" --argjson v "$vulns" '.[$p] = $v' <<<"$result")"
+    log "$ref ($p): $(jq length <<<"$vulns") fixable $SEVERITY"
+  done
+done
+jq -n --arg ref "$REF" --argjson platforms "$result" '{ref: $ref, platforms: $platforms}'
