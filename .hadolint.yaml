@@ -1,0 +1,8 @@
+# hadolint configuration (scripts/lint mounts it into the hadolint container).
+# Warnings fail the build: DL3018 (unpinned apk packages) is a warning by default.
+failure-threshold: warning
+trustedRegistries:
+  - cgr.dev
+override:
+  error:
+    - DL3018  # every apk package must be pinned
