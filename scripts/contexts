@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Print, as a JSON array, the image folders changed between two git refs.
+# Changes that never change the image don't count:
+# - Markdown (README.md, CHANGELOG.md);
+# - a compose.yaml whose resolved config is the same (comments, formatting), when it's the
+#   folder's only other change.
+#
+#   scripts/contexts <base-ref> [<head-ref>]     e.g. scripts/contexts origin/main HEAD
+# shellcheck source=lib.sh
+source "$(dirname "$0")/lib.sh"
+
+[ $# -ge 1 ] || die "usage: $0 <base-ref> [<head-ref>]"
+BASE="$1" HEAD_REF="${2:-HEAD}"
+cd "$REPO_ROOT" || exit 1
+
+# The resolved config of <dir>/compose.yaml at <ref>. The file is written next to the original,
+# so relative paths (build contexts) resolve the same for both refs.
+resolved() { # ref dir
+  local file out rc=0
+  file="$(mktemp "$2/.compose-ref.XXXXXX")"
+  if git show "$1:$2/compose.yaml" >"$file" 2>/dev/null; then
+    out="$(REGISTRY="$LOCAL_REGISTRY" docker compose -f "$file" config --format json 2>/dev/null | jq -S 'del(.name)')" || rc=1
+  else
+    rc=1
+  fi
+  rm -f "$file"
+  [ "$rc" -eq 0 ] && printf '%s\n' "$out"
+}
+
+same_config() { # dir
+  local a b
+  a="$(resolved "$BASE" "$1")" && b="$(resolved "$HEAD_REF" "$1")" && [ -n "$a" ] && [ "$a" = "$b" ]
+}
+
+# awk, not grep -v: grep exits 1 when nothing is left, which pipefail turns into a failure.
+CHANGED="$(git diff --name-only "$BASE" "$HEAD_REF" -- images | awk -F/ '!/\.md$/ && NF >= 4')"
+awk -F/ 'NF { print $1 "/" $2 "/" $3 }' <<<"$CHANGED" | sort -u |
+  while read -r dir; do
+    # Deleted folders are not released.
+    [ -f "$dir/compose.yaml" ] || continue
+    files="$(awk -v d="$dir/" 'index($0, d) == 1 { print substr($0, length(d) + 1) }' <<<"$CHANGED")"
+    if [ "$files" = "compose.yaml" ] && same_config "$dir"; then continue; fi
+    echo "$dir"
+  done |
+  jq -R . | jq -cs .
