@@ -1,0 +1,69 @@
+# container-structure-test for the build variant (python:<tag>-build).
+# Run it with scripts/test (same as CI): `scripts/test images/python/3.15.2 --variant build`.
+schemaVersion: "2.0.0"
+
+metadataTest:
+  user: "65532:65532"
+  workdir: /app
+  entrypoint: []
+  cmd: ["/bin/sh"]
+  envVars:
+    - key: PYTHONDONTWRITEBYTECODE
+      value: "1"
+    - key: PYTHONUNBUFFERED
+      value: "1"
+    - key: SSL_CERT_FILE
+      value: /etc/ssl/certs/ca-certificates.crt
+  # Every OCI label must be present and non-empty; version and ref.name carry the -build suffix.
+  labels:
+    - { key: org.opencontainers.image.vendor, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.authors, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.licenses, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.title, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.description, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.source, value: "^https://github\\.com/.+", isRegex: true }
+    - { key: org.opencontainers.image.revision, value: "^[0-9a-f]{40}(-dirty)?$", isRegex: true }
+    - { key: org.opencontainers.image.ref.name, value: "^python:3\\.15\\.2-r[0-9]+-build$", isRegex: true }
+    - { key: org.opencontainers.image.version, value: "^3\\.15\\.2-r[0-9]+-build$", isRegex: true }
+    - { key: org.opencontainers.image.created, value: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T", isRegex: true }
+    - { key: org.opencontainers.image.documentation, value: "^https://github\\.com/.+/README\\.md$", isRegex: true }
+
+fileExistenceTests:
+  # A shell and pip for build steps, but still no OS package manager: the package set stays pinned.
+  - { name: "/bin/sh", path: /bin/sh, shouldExist: true }
+  - { name: "busybox", path: /bin/busybox, shouldExist: true }
+  - { name: "pip", path: /usr/bin/pip, shouldExist: true }
+  - { name: "no apk", path: /sbin/apk, shouldExist: false }
+  - { name: "no apk (usr)", path: /usr/bin/apk, shouldExist: false }
+  # What scanners and the runtime need.
+  - { name: "apk database kept for scanners", path: /lib/apk/db/installed, shouldExist: true }
+  - { name: "os-release", path: /etc/os-release, shouldExist: true }
+  - { name: "CA bundle", path: /etc/ssl/certs/ca-certificates.crt, shouldExist: true }
+  - { name: "timezone data", path: /usr/share/zoneinfo/Europe/Madrid, shouldExist: true }
+  - { name: "/tmp is sticky and world-writable", path: /tmp, shouldExist: true, permissions: "dtrwxrwxrwx" }
+  - { name: "/app owned by nonroot", path: /app, shouldExist: true, uid: 65532, gid: 65532 }
+
+fileContentTests:
+  - name: "nonroot user"
+    path: /etc/passwd
+    expectedContents: ["(?m)^nonroot:x:65532:65532:"]
+  - name: "nonroot group"
+    path: /etc/group
+    expectedContents: ["(?m)^nonroot:x:65532:"]
+  - name: "Wolfi"
+    path: /etc/os-release
+    expectedContents: ["(?m)^ID=wolfi$"]
+
+commandTests:
+  - name: "Python version (same as the run variant)"
+    command: /usr/bin/python3
+    args: ["--version"]
+    expectedOutput: ["^Python 3\\.15\\.2"]
+  - name: "pip works"
+    command: /usr/bin/pip
+    args: ["--version"]
+    expectedOutput: ["^pip [0-9]+.* \\(python 3\\.15\\)"]
+  - name: "venv with pip, as nonroot in /app (copied into the run variant by services)"
+    command: /bin/sh
+    args: ["-c", "id -u && python3 -m venv /app/.venv && /app/.venv/bin/pip --version >/dev/null && echo ok"]
+    expectedOutput: ["(?m)^65532$", "(?m)^ok$"]
