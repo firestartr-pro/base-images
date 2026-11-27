@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# Follow Wolfi's rolling updates with reviewable PRs (run weekly by wolfi-update.yml).
+#
+# For the newest folder of every runtime line (e.g. python-3.15, nodejs-26):
+# - Wolfi has a newer upstream version of the runtime -> new folder <version>/ at r0
+# - otherwise, any pinned package or the wolfi-base digest changed -> same folder, revision + 1
+# Each update goes to its own branch wolfi/<image>-<version>-r<rev> and PR (skipped if that
+# branch already exists). The PR description carries the release notes.
+#
+#   scripts/wolfi-update [--dry-run|--local]
+#     --dry-run  only print what would change
+#     --local    create the branches and commits locally, but don't push or open PRs
+# Needs GH_TOKEN allowed to push branches and open PRs: a GitHub App's token (the workflow uses the
+# org's state app), not GITHUB_TOKEN, or pr-verify would not run on them.
+# shellcheck source=lib.sh
+source "$(dirname "$0")/lib.sh"
+
+DRY=false LOCAL=false
+case "${1:-}" in
+  --dry-run) DRY=true ;;
+  --local) LOCAL=true ;;
+  "") ;;
+  *) die "unknown option $1" ;;
+esac
+cd "$REPO_ROOT" || exit 1
+if ! git diff --quiet || ! git diff --cached --quiet; then die "working tree not clean"; fi
+BASE_BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+
+# Newest folder per (image, runtime package).
+LINES="$(for d in $(all_image_dirs); do
+  jq -r '[.name, .runtime, .version, .dir] | @tsv' <<<"$(image_info "$d")"
+done | sort -t$'\t' -k1,2 -k3,3V | awk -F'\t' '{ last[$1 FS $2] = $4 } END { for (k in last) print last[k] }' | sort)"
+
+# Release-notes bullets from `wolfi-lock --check` output ("- pkg=old", "+ pkg=new", "wolfi-base: a -> b"):
+#   - `pkg`: old → new        (or "added" / "removed")
+#   - wolfi-base: `sha256:<12>` → `sha256:<12>`
+package_changes() {
+  awk '
+    function add(p) { if (!(p in seen)) { seen[p] = 1; order[++n] = p } }
+    /^- / { i = index($0, "="); p = substr($0, 3, i - 3); old[p] = substr($0, i + 1); add(p); next }
+    /^\+ / { i = index($0, "="); p = substr($0, 3, i - 3); new[p] = substr($0, i + 1); add(p); next }
+    /^wolfi-base: / {
+      split($0, d, "@sha256:")
+      base = sprintf("- wolfi-base: `sha256:%s` → `sha256:%s`", substr(d[2], 1, 12), substr(d[3], 1, 12))
+    }
+    END {
+      for (k = 1; k <= n; k++) {
+        p = order[k]
+        if ((p in old) && (p in new)) printf "- `%s`: %s → %s\n", p, old[p], new[p]
+        else if (p in new) printf "- `%s` %s (added)\n", p, new[p]
+        else printf "- `%s` %s (removed)\n", p, old[p]
+      }
+      if (base != "") print base
+    }'
+}
+
+open_pr() { # branch title notes-file
+  local branch="$1" title="$2" notes="$3"
+  if ! $LOCAL && git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+    log "branch $branch already exists; skipping"
+    # Drop this update's changes: the next update's `git add -A images` would commit them too.
+    git checkout -q -- images
+    git clean -fdq -- images
+    return
+  fi
+  git checkout -q -b "$branch"
+  git add -A images
+  git -c user.name="firestartr-bot" -c user.email="firestartr-bot@users.noreply.github.com" commit -q -m "$title"
+  if $LOCAL; then
+    log "committed $branch locally: $title"
+    git checkout -q "$BASE_BRANCH"
+    return
+  fi
+  git push -q origin "$branch"
+  gh label create wolfi-update --color 0E8A16 --description "Opened by the weekly Wolfi update" >/dev/null 2>&1 || true
+  gh pr create --base "$BASE_BRANCH" --head "$branch" --title "$title" --body-file "$notes" --label wolfi-update
+  git checkout -q "$BASE_BRANCH"
+}
+
+for dir in $LINES; do
+  info="$(image_info "$dir")"
+  name="$(jq -r .name <<<"$info")"; version="$(jq -r .version <<<"$info")"
+  revision="$(jq -r .revision <<<"$info")"; runtime="$(jq -r .runtime <<<"$info")"
+  newest="$(bash scripts/wolfi-lock "$dir" --available | sort -V | tail -1)"
+  notes="$(mktemp)"
+
+  if [ -n "$newest" ] && [ "$newest" != "$version" ] &&
+     [ "$(printf '%s\n%s\n' "$version" "$newest" | sort -V | tail -1)" = "$newest" ]; then
+    new="images/$name/$newest"
+    log "$name: new upstream version $newest of $runtime (current folder $version)"
+    if $DRY; then continue; fi
+    [ -d "$new" ] && { log "$new already exists; skipping"; continue; }
+    cp -R "$dir" "$new"
+    # compose tag -> <newest>-r0; then every literal mention of the version, including the
+    # regex-escaped form used in container-structure-test.yaml (3\\.15\\.2).
+    OLD="$version" NEW="$newest" perl -pi -e 's/:\Q$ENV{OLD}\E-r[0-9]+/:$ENV{NEW}-r0/' "$new/compose.yaml"
+    for pair in "${version//./\\\\.}|${newest//./\\\\.}" "$version|$newest"; do
+      OLD="${pair%%|*}" NEW="${pair#*|}" perl -pi -e 's/\Q$ENV{OLD}\E/$ENV{NEW}/g' \
+        "$new/compose.yaml" "$new"/container-structure-test*.yaml "$new/README.md"
+    done
+    printf '# Changelog: %s %s\n\nOne entry per released revision, newest first. Written by the release workflow from the pull request description.\n' \
+      "$name" "$newest" >"$new/CHANGELOG.md"
+    bash scripts/wolfi-lock "$new" --update-base >/dev/null
+    rt_pin="$(dockerfile_pins "$new/Dockerfile" | grep "^$runtime=")"
+    PIN="$rt_pin" RT="$runtime" perl -pi -e 's/\Q$ENV{RT}\E=\S+/$ENV{PIN}/g' "$new/README.md"
+    cat >"$notes" <<EOF
+Automated by \`wolfi-update\`: Wolfi published **$runtime $newest**.
+
+This PR adds \`$new/\` (copied from \`$dir/\`) at revision \`r0\`, with every package re-resolved
+and pinned. Review the structure tests and the README for anything version-specific.
+
+## Release notes
+
+- New upstream version: $name $newest (Wolfi \`$rt_pin\`).
+EOF
+    open_pr "wolfi/$name-$newest-r0" "$name $newest-r0: new upstream version" "$notes"
+    continue
+  fi
+
+  # stderr stays visible: it carries the reason when the lock fails.
+  diff_out="$(bash scripts/wolfi-lock "$dir" --update-base --check)" && rc=0 || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    log "$name $version: up to date"
+    continue
+  fi
+  [ "$rc" -eq 3 ] || die "wolfi-lock failed for $dir"
+  next=$((revision + 1))
+  log "$name $version: Wolfi packages changed -> r$next"
+  echo "$diff_out"
+  if $DRY; then continue; fi
+  bash scripts/wolfi-lock "$dir" --update-base >/dev/null
+  OLD="$version-r$revision" NEW="$version-r$next" perl -pi -e 's/:\Q$ENV{OLD}\E\b/:$ENV{NEW}/' "$dir/compose.yaml"
+  changes="$(package_changes <<<"$diff_out")"
+  cat >"$notes" <<EOF
+Automated by \`wolfi-update\`: Wolfi rebuilt packages of \`$dir\`.
+
+## Release notes
+
+Rebuild of $name $version on updated Wolfi packages:
+
+$changes
+EOF
+  open_pr "wolfi/$name-$version-r$next" "$name $version-r$next: rebuild on updated Wolfi packages" "$notes"
+done
