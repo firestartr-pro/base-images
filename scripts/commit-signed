@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Commit local changes of the given files to an existing branch through GitHub's GraphQL
+# createCommitOnBranch: GitHub signs the commit, so it satisfies "require signed commits".
+# Retries when the branch moved meanwhile. Used by scripts/docs-commit.
+#
+#   GH_TOKEN=... scripts/commit-signed <owner/repo> <branch> "<message>" <file>...
+# shellcheck source=lib.sh
+source "$(dirname "$0")/lib.sh"
+
+[ $# -ge 4 ] || die "usage: $0 <owner/repo> <branch> <message> <file>..."
+REPO="$1" BRANCH="$2" MESSAGE="$3"; shift 3
+cd "$REPO_ROOT" || exit 1
+
+additions="$(for f in "$@"; do
+  jq -n --arg path "$f" --arg contents "$(base64 <"$f" | tr -d '\n')" '{path: $path, contents: $contents}'
+done | jq -s .)"
+headline="$(head -1 <<<"$MESSAGE")"
+body="$(tail -n +3 <<<"$MESSAGE")"
+
+for attempt in 1 2 3; do
+  head="$(gh api "repos/$REPO/git/ref/heads/$BRANCH" --jq .object.sha)"
+  input="$(jq -n --arg repo "$REPO" --arg branch "$BRANCH" --arg head "$head" \
+    --arg headline "$headline" --arg body "$body" --argjson additions "$additions" '{
+      branch: {repositoryNameWithOwner: $repo, branchName: $branch},
+      expectedHeadOid: $head,
+      message: {headline: $headline, body: $body},
+      fileChanges: {additions: $additions}
+    }')"
+  request="$(jq -n --argjson input "$input" '{
+    query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid url } } }",
+    variables: {input: $input}
+  }')"
+  if out="$(gh api graphql --input - <<<"$request" 2>&1)"; then
+    jq -r '.data.createCommitOnBranch.commit.url' <<<"$out"
+    exit 0
+  fi
+  if grep -qi 'expected branch to point to' <<<"$out" && [ "$attempt" -lt 3 ]; then
+    warn "$BRANCH moved; retrying ($attempt)"
+    sleep 3
+    continue
+  fi
+  die "createCommitOnBranch failed: $out"
+done
