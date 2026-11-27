@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Land the release docs (CHANGELOG entries + README table) as one signed commit on main, without a PR.
+# main requires pr_verify, and GitHub checks required status checks on direct pushes too, so:
+#   1. branch docs/release-<id> from main, one signed commit with the given files (commit-signed);
+#      the push runs pr-verify on that branch (the token must be a GitHub App's or a PAT, not
+#      GITHUB_TOKEN, or no workflow runs)
+#   2. wait for pr_verify on the commit
+#   3. fast-forward main to that same commit, then delete the branch
+# Step 3 needs the token's app in the bypass list of main's "main: reviews" ruleset. If main moved meanwhile and
+# didn't touch the same files, it starts over from the new main (3 attempts).
+#
+#   GH_TOKEN=<app token> scripts/docs-commit <owner/repo> "<message>" <file>...
+# Prints the commit URL. Fails if pr_verify fails or doesn't finish within DOCS_VERIFY_TIMEOUT (900s).
+# shellcheck source=lib.sh
+source "$(dirname "$0")/lib.sh"
+
+[ $# -ge 3 ] || die "usage: $0 <owner/repo> <message> <file>..."
+REPO="$1" MESSAGE="$2"; shift 2
+FILES=("$@")
+TIMEOUT="${DOCS_VERIFY_TIMEOUT:-900}"
+cd "$REPO_ROOT" || exit 1
+
+wait_verify() { # sha branch
+  local run deadline=$(($(date +%s) + TIMEOUT))
+  while :; do
+    run="$(gh api "repos/$REPO/commits/$1/check-runs?check_name=pr_verify" \
+      --jq '.check_runs[0] // {} | "\(.status // "") \(.conclusion // "")"')"
+    case "$run" in
+      "completed success") return 0 ;;
+      completed*) die "pr_verify ended '${run#completed }' on $2 ($1); the branch is left for inspection" ;;
+    esac
+    [ "$(date +%s)" -lt "$deadline" ] || die "pr_verify did not finish within ${TIMEOUT}s on $2 ($1)"
+    sleep 10
+  done
+}
+
+for attempt in 1 2 3; do
+  base="$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)"
+  branch="docs/release-${GITHUB_RUN_ID:-$(date -u +%Y%m%d%H%M%S)}-$attempt"
+  gh api -X POST "repos/$REPO/git/refs" -f ref="refs/heads/$branch" -f sha="$base" >/dev/null
+  bash "$(dirname "$0")/commit-signed" "$REPO" "$branch" "$MESSAGE" "${FILES[@]}" >/dev/null
+  sha="$(gh api "repos/$REPO/git/ref/heads/$branch" --jq .object.sha)"
+  log "committed the docs to $branch (${sha:0:7}); waiting for pr_verify"
+  wait_verify "$sha" "$branch"
+  log "pr_verify passed"
+
+  if out="$(gh api -X PATCH "repos/$REPO/git/refs/heads/main" -f sha="$sha" -F force=false 2>&1)"; then
+    gh api -X DELETE "repos/$REPO/git/refs/heads/$branch" >/dev/null || warn "could not delete $branch"
+    log "main fast-forwarded to ${sha:0:7}"
+    echo "${GITHUB_SERVER_URL:-https://github.com}/$REPO/commit/$sha"
+    exit 0
+  fi
+  gh api -X DELETE "repos/$REPO/git/refs/heads/$branch" >/dev/null 2>&1 || true
+
+  now="$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)"
+  if [ "$now" = "$base" ]; then
+    die "GitHub refused to move main to the docs commit: $out
+The token's app must be in the bypass list of main's \"main: reviews\" ruleset."
+  fi
+  touched="$(gh api "repos/$REPO/compare/$base...$now" --jq '.files[].filename' |
+    grep -Fx -f <(printf '%s\n' "${FILES[@]}") || true)"
+  [ -z "$touched" ] || die "main changed $(tr '\n' ' ' <<<"$touched")meanwhile; re-run the release's docs job to regenerate them"
+  warn "main moved to ${now:0:7} without touching the docs; starting over"
+done
+die "main kept moving; re-run the release's docs job"
