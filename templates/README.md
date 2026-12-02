@@ -1,7 +1,7 @@
 # Dockerfile templates
 
-> **On this page:** [use a template](#three-ways-to-use-a-template) · [private repository](#if-this-repository-is-private) ·
-> [build args](#build-args) · [run it](#running-the-image) · [what ends up in the image](#what-ends-up-in-the-image)
+> **On this page:** [use a template](#three-ways-to-use-a-template) · [build args](#build-args) ·
+> [run it](#running-the-image) · [what ends up in the image](#what-ends-up-in-the-image)
 
 Ready-made Dockerfiles for running an app on these base images, one per image (`templates/<image>/`
 for `images/<image>/`). Each template installs your dependencies or compiles your app with a
@@ -87,73 +87,6 @@ only copies the build context:
 - **Built from this repository:** the build context is the template folder, and
   `--build-context source=.` (Compose: `additional_contexts`) **replaces** the stage with your
   folder, so the stage never runs.
-
-### If this repository is private
-
-Ways 2 and 3 clone this repository inside BuildKit, so when it isn't public (your org's own copy
-of these images, say) BuildKit needs credentials. Way 1 (a copied Dockerfile) needs none. Both
-forms below go in the same `compose.yaml`, with no wrapper script.
-
-**A token (HTTPS).** Declare the token as a build secret and Compose passes it to BuildKit as the
-credential for the git clone. Anyone who can read the repository will do: a personal token, or in
-CI a GitHub App token scoped to this repository with `contents: read`:
-
-```yaml
-services:
-  myapp:
-    build:
-      context: https://github.com/firestartr-pro/base-images.git#<commit-sha>:templates/python
-      additional_contexts:
-        source: .
-      args:
-        BASE_TAG: 3.15.2-r0
-      secrets:
-        - GIT_AUTH_TOKEN
-    command: ["-m", "myapp"]
-
-secrets:
-  GIT_AUTH_TOKEN:
-    environment: GIT_AUTH_TOKEN     # read from your shell, never written to the image
-```
-
-```bash
-export GIT_AUTH_TOKEN=$(gh auth token)      # or any token that can read the repository
-docker compose build
-```
-
-Without the token the build fails at the clone (`git ... exit status 128`). Without Compose, the
-same secret is `docker buildx build --secret id=GIT_AUTH_TOKEN,env=GIT_AUTH_TOKEN ...`. The secret
-is only mounted while BuildKit clones; it doesn't end up in any layer or in the image history.
-For a host other than `github.com`, name the secret `GIT_AUTH_TOKEN.<host>`.
-
-**An SSH key.** Use the SSH form of the URL and forward your agent. Any key GitHub accepts for the
-repository works; which one to register depends on where the build runs:
-
-- a **deploy key** on the repository (repo *Settings → Deploy keys*, read-only): it reads only this
-  repository and isn't tied to a person. Best for CI and build machines.
-- a key on **your GitHub profile** (*Settings → SSH and GPG keys*): it acts as you, so it reads
-  everything you can. Fine for your laptop; if your org enforces SAML SSO, authorize the key for it.
-
-```yaml
-services:
-  myapp:
-    build:
-      context: git@github.com:firestartr-pro/base-images.git#<commit-sha>:templates/python
-      additional_contexts:
-        source: .
-      args:
-        BASE_TAG: 3.15.2-r0
-      ssh:
-        - default
-    command: ["-m", "myapp"]
-```
-
-This needs a running `ssh-agent` holding that key: check with `ssh-add -l` (an empty agent fails
-at the clone). It's the same mechanism as `docker buildx build --ssh default`. BuildKit does the
-clone, so `github.com` doesn't need to be in your `known_hosts`.
-
-Pin a commit SHA in the URL, as in the examples. The base images themselves are private too, so
-`docker login ghcr.io` (or your registry) must work on the machine that builds.
 
 ## Build args
 
@@ -250,10 +183,3 @@ tests
   client-side routing (unknown paths get `index.html`), `/assets/` (hashed names) cached for a
   year, the rest `no-cache`, and `/healthz`. No API proxy: route `/api` at your ingress, or pass
   your own `NGINX_CONF`.
-
-## Images and access
-
-If this repository is private, so are its images: `docker login ghcr.io` with a token that has
-`read:packages`. Building from a private copy of this repository (ways 2 and 3)
-also needs git credentials in BuildKit: see [If this repository is private](#if-this-repository-is-private).
-Copying the template (way 1) avoids that.

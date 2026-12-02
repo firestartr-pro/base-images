@@ -22,15 +22,12 @@ services:
 ```
 
 ```bash
-docker login ghcr.io               # the images are internal to the org: a token with read:packages
 docker compose up --build
 ```
 
 Another language? Swap `templates/python` for `node`, `go`, `rust`, `java`, `php` or `spa`
-([what each one expects](templates/README.md#dockerfile-templates)). This repository is internal
-too, so Compose also needs a credential to clone it: add a `GIT_AUTH_TOKEN` secret
-([how](templates/README.md#if-this-repository-is-private)). More options, and your own Dockerfile
-instead, are in [Using an image](#using-an-image).
+([what each one expects](templates/README.md#dockerfile-templates)). More options, and your own
+Dockerfile instead, are in [Using an image](#using-an-image).
 
 ## What you get
 
@@ -177,8 +174,6 @@ docker compose build              # or: docker compose up --build
 
 - **Pin a commit SHA** instead of `main` for builds you depend on, so template changes only
   reach you when you bump it.
-- **Private copy of this repository?** Add a `GIT_AUTH_TOKEN` build secret (or `ssh: [default]` with
-  an SSH URL) to the same service: [templates README](templates/README.md#if-this-repository-is-private).
 - **Without Compose:** `docker buildx build --build-context source=. --build-arg BASE_TAG=3.15.2-r0 "<the same git URL>"`.
 - **Need to tweak it?** Copy the template into your repository and you're back to option A,
   starting from a Dockerfile that already works.
@@ -206,10 +201,6 @@ integration test of the newest images and templates.
 
 Every run tag also exists with an explicit `-run` suffix (`3.15.2-r0-run`, `3.15-run`, ...).
 With a moving tag, build with `--pull`, or Docker may reuse an older copy it already has.
-
-The packages are **internal** to `firestartr-pro`: the workflows of any repository in the org pull
-them with their own `GITHUB_TOKEN` (`packages: read`), with no per-repository grants. Elsewhere,
-`docker login ghcr.io` with a token that has `read:packages`.
 
 ## How releases work
 
