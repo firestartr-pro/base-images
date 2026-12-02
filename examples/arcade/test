@@ -5,8 +5,10 @@
 #   3. run the integration tests (tests/test_arcade.py) from a container on the same network, and
 #      check the results page (the report service) ran them too and passed
 #   4. check every container runs hardened: nonroot, read-only root filesystem, no capabilities,
-#      no privilege escalation, and no shell in the image
-#   5. restart the stateful services and check their data survived (volumes)
+#      no privilege escalation, and no shell in the image (rabbitmq: the shell its start-up
+#      scripts need)
+#   5. restart the stateful services and the broker; check their data survived (volumes) and the
+#      live feed reconnected
 #   6. print the runtime each service reports (which release of each image ran)
 #
 #   examples/arcade/test [--no-pull] [--keep]
@@ -73,21 +75,24 @@ jq -r '.checks[] | "\(.status)\t\(.group)\t\(.name)"' <<<"$report" | column -t -
 step "every container runs hardened"
 printf '%-12s %-12s %-9s %-8s %-22s %s\n' SERVICE USER READONLY CAPDROP SECURITY_OPT SHELL
 hardened_ok=true
+# The rabbitmq image has a shell: its start-up scripts need one.
+expected_user() { echo 65532:65532; }
+expected_shell() { if [ "$1" = rabbitmq ]; then echo present; else echo none; fi; }
 for service in $(docker compose ps --services | sort); do
   cid="$(docker compose ps -q "$service")"
   read -r user readonly capdrop secopt <<<"$(docker inspect -f \
     '{{.Config.User}} {{.HostConfig.ReadonlyRootfs}} {{join .HostConfig.CapDrop ","}} {{join .HostConfig.SecurityOpt ","}}' "$cid")"
   if docker exec "$cid" /bin/sh -c true >/dev/null 2>&1; then shell=present; else shell=none; fi
   printf '%-12s %-12s %-9s %-8s %-22s %s\n' "$service" "$user" "$readonly" "$capdrop" "$secopt" "$shell"
-  if [ "$user" != 65532:65532 ] || [ "$readonly" != true ] || [ "$capdrop" != ALL ] ||
-     [ "$secopt" != no-new-privileges:true ] || [ "$shell" != none ]; then
+  if [ "$user" != "$(expected_user "$service")" ] || [ "$readonly" != true ] || [ "$capdrop" != ALL ] ||
+     [ "$secopt" != no-new-privileges:true ] || [ "$shell" != "$(expected_shell "$service")" ]; then
     hardened_ok=false
   fi
 done
 $hardened_ok || fail "a container is not running hardened (see the table)"
 
-step "restart the stateful services; their data must survive"
-docker compose restart players scores reviews
+step "restart the stateful services and the broker; their data must survive"
+docker compose restart players scores reviews rabbitmq
 # reviews-web lives in reviews' network namespace, which the restart replaced.
 docker compose restart reviews-web
 docker compose up -d --wait --wait-timeout 240

@@ -1,9 +1,11 @@
-# Retro Arcade: one app, seven services, every image family of this repository.
+# Retro Arcade: one app, seven services and a message broker, on this repository's language images
+# and rabbitmq.
 #
 # Each service is built from this repository's Dockerfile template for its language (the build
 # context is ../../templates/<name>, the service's code is the named context "source"), on the
-# released base images. The tags are the most floating ones, so a build always gets the newest
-# release of each family: build with --pull (./test does) or Docker reuses older copies.
+# released base images. RabbitMQ runs from the rabbitmq image as it is, configured with RABBITMQ_*
+# variables. The tags are the most floating ones, so a build always gets the newest release of each
+# family: build with --pull (./test does) or Docker reuses older copies.
 #
 #   docker compose up --build --wait     then open http://localhost:8090 (the arcade) and
 #                                        http://localhost:8091 (its integration checks)
@@ -12,13 +14,21 @@
 #   browser -> web (spa: node build, nginx) -> /api -> gateway (go) -> players   (python, SQLite)
 #                                                                   -> scores    (java) -> validator (rust)
 #                                                                   -> reviews   (nginx + php-fpm, SQLite)
-#                                                                   -> events    (node, live stream)
-#   scores and reviews check the player with players, and publish to events.
+#                                                                   -> events    (node, live stream) <-> rabbitmq
+#   scores and reviews check the player with players, and publish to events, which sends every event
+#   through RabbitMQ (Web-STOMP) and streams what comes back to the browsers.
 #
 # Every container runs like production: nonroot (the images' default), read-only root
 # filesystem, no capabilities, no privilege escalation, /tmp as a tmpfs, state on named volumes.
-# The images have no shell or curl, so each healthcheck uses the service's own runtime.
+# The images have no shell or curl, so each healthcheck uses the service's own runtime. RabbitMQ is
+# the exception: its start-up scripts need a shell, so its image has one.
 name: arcade
+
+# The broker's credentials and vhost, shared by rabbitmq (which creates them), events and gateway.
+x-rabbitmq: &rabbitmq-env
+  RABBITMQ_USERNAME: arcade
+  RABBITMQ_PASSWORD: ${ARCADE_RABBITMQ_PASSWORD:-arcade-secret}
+  RABBITMQ_VHOST: arcade
 
 x-hardened: &hardened
   read_only: true
@@ -49,6 +59,9 @@ services:
         source: ./gateway
       args:
         BASE_TAG: "1"
+    environment:
+      <<: *rabbitmq-env
+      RABBITMQ_URL: http://rabbitmq:15672
     healthcheck:
       test: ["CMD", "/app/app", "-healthcheck"]
       interval: 5s
@@ -59,6 +72,7 @@ services:
       reviews: { condition: service_healthy }
       events: { condition: service_healthy }
       validator: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
 
   players:
     <<: *hardened
@@ -143,10 +157,46 @@ services:
         source: ./events
       args:
         BASE_TAG: "26"
+    environment:
+      BROKER_URL: ws://rabbitmq:15674/ws
+      BROKER_USER: arcade
+      BROKER_PASSWORD: ${ARCADE_RABBITMQ_PASSWORD:-arcade-secret}
+      BROKER_VHOST: arcade
+    # Healthy once connected to the broker (its /health answers 503 until then).
     healthcheck:
       test: ["CMD", "/usr/bin/node", "-e", "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 5s
       retries: 12
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+
+  # RabbitMQ from the rabbitmq image, as it would run in Kubernetes: RABBITMQ_* variables create the
+  # user and vhost and enable the plugins (Web-STOMP for events), the root filesystem is read-only,
+  # the directories it writes are tmpfs (emptyDirs there) and its data, with the Erlang cookie, is a
+  # volume. A fixed hostname keeps the node name (rabbit@rabbitmq), which the data is tied to,
+  # across restarts.
+  rabbitmq:
+    <<: *hardened
+    image: ${ARCADE_BASE_REGISTRY:-ghcr.io/firestartr-pro/base-images}/rabbitmq:${ARCADE_RABBITMQ_TAG:-4}
+    hostname: rabbitmq
+    environment:
+      <<: *rabbitmq-env
+      RABBITMQ_PLUGINS: rabbitmq_management rabbitmq_web_stomp
+      # Without it the user may only connect from localhost.
+      RABBITMQ_MANAGEMENT_ALLOW_WEB_ACCESS: "true"
+    # The directories RabbitMQ writes, owned by the user it runs as (nonroot, 65532).
+    tmpfs:
+      - /tmp
+      - /opt/iamguarded/rabbitmq/etc/rabbitmq:uid=65532,gid=65532,mode=0750
+      - /opt/iamguarded/rabbitmq/var/lib/rabbitmq:uid=65532,gid=65532,mode=0750
+      - /opt/iamguarded/rabbitmq/var/log/rabbitmq:uid=65532,gid=65532,mode=0750
+    volumes: ["rabbitmq-data:/opt/iamguarded/rabbitmq/.rabbitmq"]
+    # A liveness probe.
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      start_period: 20s
+      retries: 24
 
   # The integration tests, built with the python template too. Two ways to run them:
   # - report: starts with the stack, runs the suite and serves the results on
@@ -186,3 +236,4 @@ volumes:
   players-data:
   scores-data:
   reviews-data:
+  rabbitmq-data:

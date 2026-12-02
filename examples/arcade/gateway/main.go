@@ -36,15 +36,43 @@ var services = []struct {
 	{"validator", env("VALIDATOR_URL", "http://validator:8080"), []string{"/validate"}},
 }
 
-// health asks every service for its /health, in parallel, and reports each one's status and the
-// runtime it reports (so a test run shows which image release every service ran on).
+// The message broker (RabbitMQ) isn't behind /api: its health is what its management API reports.
+var broker = struct{ url, user, password string }{
+	env("RABBITMQ_URL", "http://rabbitmq:15672"), env("RABBITMQ_USERNAME", "arcade"), os.Getenv("RABBITMQ_PASSWORD"),
+}
+
+type result struct {
+	Status  string `json:"status"`
+	Runtime string `json:"runtime,omitempty"`
+}
+
+// brokerHealth reads RabbitMQ's /api/overview: up, and which RabbitMQ and Erlang it runs.
+func brokerHealth(ctx context.Context) result {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, broker.url+"/api/overview", nil)
+	req.SetBasicAuth(broker.user, broker.password)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return result{Status: err.Error()}
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return result{Status: resp.Status}
+	}
+	var overview struct {
+		RabbitMQ string `json:"rabbitmq_version"`
+		Erlang   string `json:"erlang_version"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&overview); err != nil {
+		return result{Status: err.Error()}
+	}
+	return result{Status: "ok", Runtime: "rabbitmq " + overview.RabbitMQ + " (erlang " + overview.Erlang + ")"}
+}
+
+// health asks every service for its /health, and the broker for its overview, in parallel, and
+// reports each one's status and runtime (so a test run shows which image release each one ran on).
 func health(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
-	type result struct {
-		Status  string `json:"status"`
-		Runtime string `json:"runtime,omitempty"`
-	}
 	results := map[string]result{"gateway": {"ok", runtime.Version()}}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -71,6 +99,14 @@ func health(w http.ResponseWriter, r *http.Request) {
 			mu.Unlock()
 		}()
 	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		res := brokerHealth(ctx)
+		mu.Lock()
+		results["rabbitmq"] = res
+		mu.Unlock()
+	}()
 	wg.Wait()
 	code, overall := http.StatusOK, "ok"
 	for _, v := range results {

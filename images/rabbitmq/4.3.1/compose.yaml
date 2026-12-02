@@ -1,0 +1,44 @@
+# Build spec for this image (Compose Build Specification).
+# Build it with scripts/build, which is what CI runs too: `scripts/build images/rabbitmq/4.3.1`.
+#
+# One variant:
+#   run    rabbitmq:<version>-r<revision>   RabbitMQ, configured with RABBITMQ_* variables
+# There's no build variant: nothing is built on a message broker.
+# The image tag is <version>-r<revision>. Bump the revision on every change to this folder;
+# a new upstream patch gets a new folder instead.
+
+x-wolfi:
+  # Each package links to its Wolfi recipe (github.com/wolfi-dev/os: the upstream source, version
+  # and build steps; one recipe can build several packages). The runtime versions Wolfi
+  # publishes: scripts/wolfi-lock <this folder> --available.
+  # Wolfi package whose upstream version is this image's version.
+  runtime: rabbitmq-server-4.3              # https://github.com/wolfi-dev/os/blob/main/rabbitmq-server-4.3.yaml
+  # Top-level packages of the image; scripts/wolfi-lock resolves and pins them (and their
+  # dependencies, erlang among them) in the Dockerfile's rootfs stage.
+  packages:
+    - wolfi-baselayout                      # https://github.com/wolfi-dev/os/blob/main/wolfi-baselayout.yaml
+    - ca-certificates-bundle                # https://github.com/wolfi-dev/os/blob/main/ca-certificates.yaml
+    - tzdata                                # https://github.com/wolfi-dev/os/blob/main/tzdata.yaml
+    - rabbitmq-server-4.3                   # the server, the CLIs and the tier 1 plugins
+    - rabbitmq-server-4.3-iamguarded-compat # Wolfi's container scripts and layout for it (same recipe)
+    - bash                                  # https://github.com/wolfi-dev/os/blob/main/bash.yaml: the container scripts are bash
+    - busybox                               # https://github.com/wolfi-dev/os/blob/main/busybox.yaml: the tools they call (sed, awk, ...)
+    - curl                                  # https://github.com/wolfi-dev/os/blob/main/curl.yaml: apicheck.sh, chart probes
+    - procps                                # https://github.com/wolfi-dev/os/blob/main/procps.yaml: `ps -p`, which `rabbitmqctl wait --pid` needs (busybox ps can't); the setup waits with it before setting a secure password
+    - libatomic                             # https://github.com/wolfi-dev/os/blob/main/gcc.yaml: erlang needs it on arm64 only; listed so both platforms pin the same set
+
+x-build: &build
+  context: .
+  platforms:
+    - linux/amd64
+    - linux/arm64
+  # NONROOT_ID is the uid/gid of the nonroot user; the structure tests and the smoke test expect 65532.
+  args:
+    NONROOT_ID: "65532"
+
+services:
+  run:
+    image: ${REGISTRY:-local/base-images}/rabbitmq:4.3.1-r0
+    build:
+      <<: *build
+      target: run

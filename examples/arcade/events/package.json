@@ -2,7 +2,7 @@
   "name": "arcade-events",
   "version": "1.0.0",
   "private": true,
-  "description": "The arcade's activity feed: events in memory, pushed to browsers with server-sent events.",
+  "description": "The arcade's activity feed: events through RabbitMQ (Web-STOMP), pushed to browsers with server-sent events.",
   "type": "module",
   "main": "server.mjs",
   "engines": { "node": ">=26" }
