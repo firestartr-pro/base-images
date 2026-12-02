@@ -1,0 +1,119 @@
+# syntax=docker/dockerfile:1
+#
+# Java 25 (LTS) base image, two variants built from the same pinned Wolfi packages:
+#   run    (default target) distroless, non-root OpenJDK 25 JRE: no shell, no package manager,
+#          no compiler
+#   build  the full JDK of the same build plus Maven and busybox, for the build stage of a
+#          service's Dockerfile
+# The pinned package lists and the wolfi-base digest are managed by scripts/wolfi-lock.
+
+# Assemble the root filesystem from Wolfi packages into an empty directory.
+# The package pins in this RUN (every package, dependencies included) are generated: don't edit them
+# by hand. scripts/wolfi-lock rewrites them from x-wolfi.packages in compose.yaml, and the weekly
+# wolfi-update workflow runs it and opens a PR when Wolfi has newer builds.
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:f451ed0bb366a673c00f8c785c525714aee443096c7e2376b7b98aa0b74c88d7 AS rootfs
+ARG NONROOT_ID=65532
+RUN mkdir -p /rootfs/etc/apk \
+  && cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
+  && apk add --no-cache --no-scripts --root=/rootfs --initdb \
+    alsa-lib=1.2.16.1-r6 \
+    ca-certificates-bundle=20261020-r1 \
+    ca-certificates=20261020-r1 \
+    fontconfig-config=2.18.4-r0 \
+    freetype=2.15.0-r0 \
+    giflib=6.1.3-r5 \
+    glibc-2.44-locale-posix=2.44-r31 \
+    glibc-2.44=2.44-r31 \
+    java-cacerts=20261020-r1 \
+    java-common-jre=0.2-r5 \
+    lcms2=2.20-r0 \
+    ld-linux-2.44=2.44-r31 \
+    libbrotlicommon1=1.2.1-r4 \
+    libbrotlidec1=1.2.1-r4 \
+    libbrotlienc1=1.2.1-r4 \
+    libbz2-1=1.0.8-r31 \
+    libexpat1=2.11.0-r0 \
+    libffi=3.8.2-r0 \
+    libfontconfig1=2.18.4-r0 \
+    libgcc=16.2.0-r5 \
+    libjpeg-turbo=3.2.1-r1 \
+    libpng=1.6.59-r0 \
+    libtasn1=4.21.0-r10 \
+    libx11=1.8.14-r3 \
+    libxau=1.0.12-r12 \
+    libxcb=1.17.0-r20 \
+    libxdmcp=1.1.5-r15 \
+    libxext=1.3.7-r4 \
+    libxi=1.8.4-r0 \
+    libxrender=0.9.13-r0 \
+    libxtst=1.2.6-r0 \
+    openjdk-25-default-jvm=25.0.5.1-r2 \
+    openjdk-25-jre-headless=25.0.5.1-r2 \
+    openjdk-25-jre=25.0.5.1-r2 \
+    openssl-4.0-libcrypto=4.0.3-r8 \
+    openssl-provider-legacy-allowed=4.1.0-r1 \
+    p11-kit-trust=0.26.6-r0 \
+    p11-kit=0.26.6-r0 \
+    ttf-dejavu=2.37-r10 \
+    tzdata=2026f-r1 \
+    wolfi-baselayout=20230201-r31 \
+    zlib=1.4-r0 \
+  && rm -rf /rootfs/etc/apk/keys /rootfs/etc/apk/repositories /rootfs/var/cache/apk \
+  && echo "nonroot:x:${NONROOT_ID}:${NONROOT_ID}:nonroot:/home/nonroot:/sbin/nologin" >>/rootfs/etc/passwd \
+  && echo "nonroot:x:${NONROOT_ID}:" >>/rootfs/etc/group \
+  && install -d -o "${NONROOT_ID}" -g "${NONROOT_ID}" -m 0750 /rootfs/home/nonroot /rootfs/app \
+  && install -d -m 1777 /rootfs/tmp
+
+# Build variant root filesystem: the runtime one plus the JDK, Maven and busybox. busybox is installed
+# without its install script, so its applet links (/bin/sh, ...) are created here.
+# These pins are generated too (x-wolfi.build-packages in compose.yaml, by scripts/wolfi-lock).
+FROM rootfs AS rootfs-build
+RUN cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
+  && apk add --no-cache --no-scripts --root=/rootfs \
+    busybox=1.38.0-r4 \
+    libcrypt1-2.44=2.44-r31 \
+    libxcrypt=4.5.2-r8 \
+    maven-3.9=3.9.16-r4 \
+    openjdk-25=25.0.5.1-r2 \
+  && rm -rf /rootfs/etc/apk/keys /rootfs/etc/apk/repositories /rootfs/var/cache/apk \
+  && chroot /rootfs /bin/busybox --install -s
+
+# Build variant: for the build stage of a service; runs as nonroot like the runtime.
+FROM scratch AS build
+ARG NONROOT_ID=65532
+COPY --from=rootfs-build /rootfs/ /
+LABEL org.opencontainers.image.vendor="firestartr-pro" \
+      org.opencontainers.image.authors="firestartr-pro <https://github.com/firestartr-pro>" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.title="Java 25 build image" \
+      org.opencontainers.image.description="OpenJDK 25 (LTS) JDK plus Maven and a shell (busybox), for the build stage of services that run on the java image of the same tag. Same pinned Wolfi packages, and the same JVM build, as the runtime."
+
+# The Maven repository (~/.m2) and the Gradle wrapper's cache (~/.gradle) go to /home/nonroot.
+ENV PATH=/usr/lib/jvm/default-jvm/bin:/usr/local/bin:/usr/bin:/bin \
+    LANG=C.UTF-8 \
+    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
+    JAVA_HOME=/usr/lib/jvm/default-jvm
+
+WORKDIR /app
+USER ${NONROOT_ID}:${NONROOT_ID}
+CMD ["/bin/sh"]
+
+# Run variant (default target): only the JRE, no shell, no package manager, no compiler.
+FROM scratch AS run
+ARG NONROOT_ID=65532
+COPY --from=rootfs /rootfs/ /
+
+LABEL org.opencontainers.image.vendor="firestartr-pro" \
+      org.opencontainers.image.authors="firestartr-pro <https://github.com/firestartr-pro>" \
+      org.opencontainers.image.licenses="Apache-2.0 AND GPL-2.0-only WITH Classpath-exception-2.0" \
+      org.opencontainers.image.title="Java 25 base image" \
+      org.opencontainers.image.description="Distroless, non-root OpenJDK 25 (LTS) JRE built from pinned Wolfi packages. No shell, no package manager, no compiler."
+
+ENV PATH=/usr/local/bin:/usr/bin:/bin \
+    LANG=C.UTF-8 \
+    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
+    JAVA_HOME=/usr/lib/jvm/default-jvm
+
+WORKDIR /app
+USER ${NONROOT_ID}:${NONROOT_ID}
+ENTRYPOINT ["/usr/bin/java"]

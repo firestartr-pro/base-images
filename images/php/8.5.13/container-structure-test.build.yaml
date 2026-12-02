@@ -1,0 +1,63 @@
+# container-structure-test for the build variant (php:<tag>-build).
+# Run it with scripts/test (same as CI): `scripts/test images/php/8.5.13 --variant build`.
+schemaVersion: "2.0.0"
+
+metadataTest:
+  user: "65532:65532"
+  workdir: /app
+  entrypoint: []
+  cmd: ["/bin/sh"]
+  envVars:
+    - key: SSL_CERT_FILE
+      value: /etc/ssl/certs/ca-certificates.crt
+    - key: COMPOSER_NO_INTERACTION
+      value: "1"
+  # Every OCI label must be present and non-empty; version and ref.name carry the -build suffix.
+  labels:
+    - { key: org.opencontainers.image.vendor, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.authors, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.licenses, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.title, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.description, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.source, value: "^https://github\\.com/.+", isRegex: true }
+    - { key: org.opencontainers.image.revision, value: "^[0-9a-f]{40}(-dirty)?$", isRegex: true }
+    - { key: org.opencontainers.image.ref.name, value: "^php:8\\.5\\.13-r[0-9]+-build$", isRegex: true }
+    - { key: org.opencontainers.image.version, value: "^8\\.5\\.13-r[0-9]+-build$", isRegex: true }
+    - { key: org.opencontainers.image.created, value: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T", isRegex: true }
+    - { key: org.opencontainers.image.documentation, value: "^https://github\\.com/.+/README\\.md$", isRegex: true }
+
+fileExistenceTests:
+  # A shell and Composer for build steps, but still no OS package manager.
+  - { name: "/bin/sh", path: /bin/sh, shouldExist: true }
+  - { name: "busybox", path: /bin/busybox, shouldExist: true }
+  - { name: "composer", path: /usr/bin/composer, shouldExist: true }
+  - { name: "git", path: /usr/bin/git, shouldExist: true }
+  - { name: "no apk", path: /sbin/apk, shouldExist: false }
+  - { name: "no apk (usr)", path: /usr/bin/apk, shouldExist: false }
+  - { name: "apk database kept for scanners", path: /lib/apk/db/installed, shouldExist: true }
+  - { name: "CA bundle", path: /etc/ssl/certs/ca-certificates.crt, shouldExist: true }
+  - { name: "/tmp is sticky and world-writable", path: /tmp, shouldExist: true, permissions: "dtrwxrwxrwx" }
+  - { name: "/app owned by nonroot", path: /app, shouldExist: true, uid: 65532, gid: 65532 }
+
+fileContentTests:
+  - name: "nonroot user"
+    path: /etc/passwd
+    expectedContents: ["(?m)^nonroot:x:65532:65532:"]
+  - name: "Wolfi"
+    path: /etc/os-release
+    expectedContents: ["(?m)^ID=wolfi$"]
+
+commandTests:
+  - name: "PHP version (same as the run variant)"
+    command: /usr/bin/php
+    args: ["-v"]
+    expectedOutput: ["^PHP 8\\.5\\.13 "]
+  - name: "Composer runs on this PHP"
+    command: /usr/bin/composer
+    args: ["--version"]
+    expectedOutput: ["Composer version 2\\."]
+    expectedError: ["PHP version 8\\.5\\.13"]
+  - name: "shell build step as nonroot: composer in /app (no network)"
+    command: /bin/sh
+    args: ["-c", "id -u && cd /app && printf '{\"name\":\"x/x\",\"autoload\":{\"psr-4\":{\"X\\\\\\\\\":\"src/\"}}}' >composer.json && composer install --quiet --no-dev && test -f vendor/autoload.php && echo ok"]
+    expectedOutput: ["(?m)^65532$", "(?m)^ok$"]

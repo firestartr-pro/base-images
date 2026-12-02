@@ -1,0 +1,13 @@
+{
+    "name": "arcade/reviews",
+    "description": "The arcade's game reviews: php-fpm, SQLite in /data.",
+    "type": "project",
+    "require": {
+        "php": ">=8.5",
+        "ext-curl": "*",
+        "ext-pdo_sqlite": "*"
+    },
+    "autoload": {
+        "psr-4": { "Arcade\\": "src/" }
+    }
+}

@@ -1,0 +1,61 @@
+# container-structure-test for the build variant (rust:<tag>-build).
+# Run it with scripts/test (same as CI): `scripts/test images/rust/1.100.1 --variant build`.
+schemaVersion: "2.0.0"
+
+metadataTest:
+  user: "65532:65532"
+  workdir: /app
+  entrypoint: []
+  cmd: ["/bin/sh"]
+  envVars:
+    - key: SSL_CERT_FILE
+      value: /etc/ssl/certs/ca-certificates.crt
+  # Every OCI label must be present and non-empty; version and ref.name carry the -build suffix.
+  labels:
+    - { key: org.opencontainers.image.vendor, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.authors, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.licenses, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.title, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.description, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.source, value: "^https://github\\.com/.+", isRegex: true }
+    - { key: org.opencontainers.image.revision, value: "^[0-9a-f]{40}(-dirty)?$", isRegex: true }
+    - { key: org.opencontainers.image.ref.name, value: "^rust:1\\.100\\.1-r[0-9]+-build$", isRegex: true }
+    - { key: org.opencontainers.image.version, value: "^1\\.100\\.1-r[0-9]+-build$", isRegex: true }
+    - { key: org.opencontainers.image.created, value: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T", isRegex: true }
+    - { key: org.opencontainers.image.documentation, value: "^https://github\\.com/.+/README\\.md$", isRegex: true }
+
+fileExistenceTests:
+  # A shell, the toolchain and the linker for build steps, but still no OS package manager.
+  - { name: "/bin/sh", path: /bin/sh, shouldExist: true }
+  - { name: "busybox", path: /bin/busybox, shouldExist: true }
+  - { name: "rustc", path: /usr/bin/rustc, shouldExist: true }
+  - { name: "cargo", path: /usr/bin/cargo, shouldExist: true }
+  - { name: "cc (linker driver)", path: /usr/bin/cc, shouldExist: true }
+  - { name: "no apk", path: /sbin/apk, shouldExist: false }
+  - { name: "no apk (usr)", path: /usr/bin/apk, shouldExist: false }
+  - { name: "apk database kept for scanners", path: /lib/apk/db/installed, shouldExist: true }
+  - { name: "CA bundle", path: /etc/ssl/certs/ca-certificates.crt, shouldExist: true }
+  - { name: "/tmp is sticky and world-writable", path: /tmp, shouldExist: true, permissions: "dtrwxrwxrwx" }
+  - { name: "/app owned by nonroot", path: /app, shouldExist: true, uid: 65532, gid: 65532 }
+
+fileContentTests:
+  - name: "nonroot user"
+    path: /etc/passwd
+    expectedContents: ["(?m)^nonroot:x:65532:65532:"]
+  - name: "Wolfi"
+    path: /etc/os-release
+    expectedContents: ["(?m)^ID=wolfi$"]
+
+commandTests:
+  - name: "rustc version"
+    command: /usr/bin/rustc
+    args: ["--version"]
+    expectedOutput: ["^rustc 1\\.100\\.1 "]
+  - name: "cargo version"
+    command: /usr/bin/cargo
+    args: ["--version"]
+    expectedOutput: ["^cargo 1\\.100\\.1"]
+  - name: "shell build step as nonroot builds a crate in /app (offline, no dependencies)"
+    command: /bin/sh
+    args: ["-c", "id -u && cd /app && cargo new --quiet --bin x && cd x && cargo build --quiet --release --offline && ./target/release/x"]
+    expectedOutput: ["(?m)^65532$", "(?m)^Hello, world!$"]

@@ -1,0 +1,84 @@
+# Build spec for this image (Compose Build Specification).
+# Build it with scripts/build, which is what CI runs too: `scripts/build images/php/8.5.13`.
+#
+# Two variants of the same release, built from the same pinned packages:
+#   run    php:<version>-r<revision>         distroless PHP 8.5 with php-fpm (no shell, no package
+#                                            manager), FastCGI on port 9000
+#   build  php:<version>-r<revision>-build   the same PHP plus Composer, git and a shell (busybox),
+#                                            for the build stage of a service's Dockerfile
+# The image tag is <version>-r<revision>. Bump the revision on every change to this folder;
+# a new upstream patch gets a new folder instead.
+
+x-wolfi:
+  # Each package links to its Wolfi recipe (github.com/wolfi-dev/os: the upstream source, version
+  # and build steps; one recipe can build several packages). The runtime versions Wolfi
+  # publishes: scripts/wolfi-lock <this folder> --available.
+  # Wolfi package whose upstream version is this image's version.
+  runtime: php-8.5            # https://github.com/wolfi-dev/os/blob/main/php-8.5.yaml
+  # Top-level packages of the runtime (run) image; scripts/wolfi-lock resolves and pins them
+  # (and their dependencies) in the Dockerfile's rootfs stage. The run variant can't install
+  # extensions later (no package manager), so it carries the ones most apps need (what Laravel and
+  # Symfony require, plus the common database drivers). Built in: opcache, session, sqlite3,
+  # tokenizer, json, pcre, zlib. Another extension means adding it here, in a new revision.
+  # pdo_mysql needs mysqlnd, which its Wolfi package does not depend on.
+  packages:
+    - wolfi-baselayout        # https://github.com/wolfi-dev/os/blob/main/wolfi-baselayout.yaml
+    - ca-certificates-bundle  # https://github.com/wolfi-dev/os/blob/main/ca-certificates.yaml
+    - tzdata                  # https://github.com/wolfi-dev/os/blob/main/tzdata.yaml
+    - php-8.5                 # and the php-8.5-* below: https://github.com/wolfi-dev/os/blob/main/php-8.5.yaml
+    - php-8.5-fpm
+    - php-8.5-bcmath
+    - php-8.5-ctype
+    - php-8.5-curl
+    - php-8.5-dom
+    - php-8.5-fileinfo
+    - php-8.5-iconv
+    - php-8.5-intl
+    - php-8.5-mbstring
+    - php-8.5-mysqlnd
+    - php-8.5-openssl
+    - php-8.5-pcntl
+    - php-8.5-pdo
+    - php-8.5-pdo_mysql
+    - php-8.5-pdo_pgsql
+    - php-8.5-pdo_sqlite
+    - php-8.5-posix
+    - php-8.5-simplexml
+    - php-8.5-sodium
+    - php-8.5-xml
+    - php-8.5-xmlreader
+    - php-8.5-xmlwriter
+    - php-8.5-zip
+  # Added on top of `packages` in the build variant only (rootfs-build stage). Adding them must
+  # not change any runtime pin, so `composer install` runs on exactly the PHP that runs the app.
+  build-packages:
+    - busybox                 # https://github.com/wolfi-dev/os/blob/main/busybox.yaml
+    - composer                # https://github.com/wolfi-dev/os/blob/main/composer.yaml
+
+# The smoke test (scripts/test) runs smoke/ on the run variant: a PHP script that starts php-fpm
+# and sends it a FastCGI request.
+
+# Shared by both variants.
+x-build: &build
+  context: .
+  platforms:
+    - linux/amd64
+    - linux/arm64
+  # Build args reach the Dockerfile as `ARG <NAME>` (declared in every stage that uses it).
+  # scripts/build and CI pass them through unchanged; override one for a local build with
+  # `docker buildx bake --set '*.args.NAME=value'`. NONROOT_ID is the uid/gid of the nonroot
+  # user; the structure tests and the smoke test expect the default 65532.
+  args:
+    NONROOT_ID: "65532"
+
+services:
+  run:
+    image: ${REGISTRY:-local/base-images}/php:8.5.13-r0
+    build:
+      <<: *build
+      target: run
+  build:
+    image: ${REGISTRY:-local/base-images}/php:8.5.13-r0-build
+    build:
+      <<: *build
+      target: build
