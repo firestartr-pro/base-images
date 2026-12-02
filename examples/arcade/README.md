@@ -74,6 +74,6 @@ examples/arcade/test --no-pull   # use the base images Docker already has
 4. **Runtimes:** the version each service reports, i.e. the release of each image that ran.
 
 CI runs the same script after every successful release
-([`.github/workflows/example.yml`](../../.github/workflows/example.yml)), and on demand
+([`.github/workflows/e2e.yml`](../../.github/workflows/e2e.yml)), and on demand
 (*Run workflow*). The run's summary has the runtimes and every check with its description and
 status.

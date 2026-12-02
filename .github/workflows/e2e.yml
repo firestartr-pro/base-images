@@ -1,10 +1,11 @@
-# Runs the arcade example (examples/arcade) on the released images after every successful release:
+# End-to-end test of the released images: runs the arcade example (examples/arcade) on them after
+# every successful release (and on demand):
 # every image family together, built from this repository's templates, integration-tested.
 # A failure means the newest images or templates broke a real app; the run's logs show where.
 #
-#   example  build (pulling the newest releases), start hardened, integration tests, hardening
+#   arcade   build (pulling the newest releases), start hardened, integration tests, hardening
 #            checks, persistence across restarts; the runtimes table goes to the run summary
-name: example
+name: e2e
 
 on:
   workflow_run:
@@ -16,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: example
+  group: e2e
   cancel-in-progress: false
 
 jobs:

@@ -204,7 +204,7 @@ them with their own `GITHUB_TOKEN` (`packages: read`), with no per-repository gr
 | **Weekly** | `wolfi-update`: opens PRs when Wolfi has updated packages (new revision) or a new upstream patch (new folder). |
 | **Nightly** | `nightly-scan`: Trivy on the latest revision of every image in the table, both variants; one issue per image when a fixable CRITICAL appears, closed automatically once fixed. |
 | **PR closed** | `snapshot-cleanup`: deletes that PR's snapshot tags and the platform/attestation manifests left untagged. |
-| **After a release** | `example`: builds [`examples/arcade`](examples/arcade/) on the newest released images and runs its integration tests (also on demand). |
+| **After a release** | `e2e`: builds [`examples/arcade`](examples/arcade/) on the newest released images and runs its integration tests (also on demand). |
 
 ## Contributing
 
@@ -253,5 +253,5 @@ examples/arcade/                  one app using every image family and template,
                                   after every release
 scripts/                          shared tooling, the same locally and in CI; each script explains
                                   itself in its header (build, test, lint, wolfi-lock, release, ...)
-.github/workflows/                pr-verify, release, example, wolfi-update, nightly-scan, snapshot-cleanup
+.github/workflows/                pr-verify, release, e2e, wolfi-update, nightly-scan, snapshot-cleanup
 ```
