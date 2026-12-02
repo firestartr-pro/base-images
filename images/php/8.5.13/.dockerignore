@@ -1,0 +1,3 @@
+# The Dockerfile copies only the PHP settings of the image from the build context.
+*
+!php.ini

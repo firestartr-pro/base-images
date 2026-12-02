@@ -1,0 +1,188 @@
+# Retro Arcade: one app, seven services, every image family of this repository.
+#
+# Each service is built from this repository's Dockerfile template for its language (the build
+# context is ../../templates/<name>, the service's code is the named context "source"), on the
+# released base images. The tags are the most floating ones, so a build always gets the newest
+# release of each family: build with --pull (./test does) or Docker reuses older copies.
+#
+#   docker compose up --build --wait     then open http://localhost:8090 (the arcade) and
+#                                        http://localhost:8091 (its integration checks)
+#   ./test                               build, start, integration tests, hardening, persistence
+#
+#   browser -> web (spa: node build, nginx) -> /api -> gateway (go) -> players   (python, SQLite)
+#                                                                   -> scores    (java) -> validator (rust)
+#                                                                   -> reviews   (nginx + php-fpm, SQLite)
+#                                                                   -> events    (node, live stream)
+#   scores and reviews check the player with players, and publish to events.
+#
+# Every container runs like production: nonroot (the images' default), read-only root
+# filesystem, no capabilities, no privilege escalation, /tmp as a tmpfs, state on named volumes.
+# The images have no shell or curl, so each healthcheck uses the service's own runtime.
+name: arcade
+
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp"]
+
+services:
+  web:
+    <<: *hardened
+    build:
+      context: ../../templates/spa
+      additional_contexts:
+        source: ./web
+      args:
+        BASE_TAG: "26"
+        SERVER_TAG: "1"
+        NGINX_CONF: nginx.conf
+    ports: ["${ARCADE_PORT:-8090}:8080"]
+    depends_on:
+      gateway: { condition: service_healthy }
+
+  gateway:
+    <<: *hardened
+    build:
+      context: ../../templates/go
+      additional_contexts:
+        source: ./gateway
+      args:
+        BASE_TAG: "1"
+    healthcheck:
+      test: ["CMD", "/app/app", "-healthcheck"]
+      interval: 5s
+      retries: 12
+    depends_on:
+      players: { condition: service_healthy }
+      scores: { condition: service_healthy }
+      reviews: { condition: service_healthy }
+      events: { condition: service_healthy }
+      validator: { condition: service_healthy }
+
+  players:
+    <<: *hardened
+    build:
+      context: ../../templates/python
+      additional_contexts:
+        source: ./players
+      args:
+        BASE_TAG: "3"
+        WRITABLE_DIRS: /data
+    command: ["-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    volumes: ["players-data:/data"]
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 5s
+      retries: 12
+
+  scores:
+    <<: *hardened
+    build:
+      context: ../../templates/java
+      additional_contexts:
+        source: ./scores
+      args:
+        BASE_TAG: "25"
+        WRITABLE_DIRS: /data
+    volumes: ["scores-data:/data"]
+    healthcheck:
+      test: ["CMD", "/usr/bin/java", "-cp", "/app/app.jar", "arcade.HealthCheck"]
+      interval: 5s
+      retries: 24
+
+  validator:
+    <<: *hardened
+    build:
+      context: ../../templates/rust
+      additional_contexts:
+        source: ./validator
+      args:
+        BASE_TAG: "1"
+    healthcheck:
+      test: ["CMD", "/app/app", "--healthcheck"]
+      interval: 5s
+      retries: 12
+
+  # php-fpm (FastCGI on 9000), and below its nginx (the php template's "web" target) sharing its
+  # network namespace, like two containers in one Kubernetes pod: "reviews:8080" is the nginx.
+  reviews:
+    <<: *hardened
+    build:
+      context: ../../templates/php
+      additional_contexts:
+        source: ./reviews
+      args:
+        BASE_TAG: "8"
+        WRITABLE_DIRS: /data
+    volumes: ["reviews-data:/data"]
+    healthcheck:
+      test: ["CMD", "/usr/bin/php", "-r", "exit(@fsockopen('127.0.0.1', 9000) ? 0 : 1);"]
+      interval: 5s
+      retries: 12
+
+  reviews-web:
+    <<: *hardened
+    build:
+      context: ../../templates/php
+      target: web
+      additional_contexts:
+        source: ./reviews
+      args:
+        BASE_TAG: "8"
+        SERVER_TAG: "1"
+    network_mode: "service:reviews"
+    depends_on:
+      reviews: { condition: service_healthy }
+
+  events:
+    <<: *hardened
+    build:
+      context: ../../templates/node
+      additional_contexts:
+        source: ./events
+      args:
+        BASE_TAG: "26"
+    healthcheck:
+      test: ["CMD", "/usr/bin/node", "-e", "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      retries: 12
+
+  # The integration tests, built with the python template too. Two ways to run them:
+  # - report: starts with the stack, runs the suite and serves the results on
+  #   http://localhost:8091 (each check's name, description and status; /results.json; a
+  #   "Run again" button);
+  # - tests: the same suite once in the terminal (./test, or docker compose run --rm tests).
+  report:
+    <<: *hardened
+    build: &tests-build
+      context: ../../templates/python
+      additional_contexts:
+        source: ./tests
+      args:
+        BASE_TAG: "3"
+    environment:
+      BASE_URL: http://web:8080
+    command: ["/app/report.py"]
+    ports: ["${ARCADE_REPORT_PORT:-8091}:8091"]
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8091/health', timeout=2)"]
+      interval: 5s
+      retries: 12
+    depends_on:
+      web: { condition: service_started }
+
+  tests:
+    <<: *hardened
+    profiles: [test]
+    build: *tests-build
+    environment:
+      BASE_URL: http://web:8080
+    command: ["-m", "unittest", "-v", "test_arcade"]
+    depends_on:
+      web: { condition: service_started }
+
+volumes:
+  players-data:
+  scores-data:
+  reviews-data:

@@ -1,0 +1,43 @@
+# End-to-end test of the released images: runs the arcade example (examples/arcade) on them after
+# every successful release (and on demand):
+# every image family together, built from this repository's templates, integration-tested.
+# A failure means the newest images or templates broke a real app; the run's logs show where.
+#
+#   arcade   build (pulling the newest releases), start hardened, integration tests, hardening
+#            checks, persistence across restarts; the runtimes table goes to the run summary
+name: e2e
+
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e
+  cancel-in-progress: false
+
+jobs:
+  arcade:
+    # After a release only if it succeeded (the images it published are the ones to test).
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commit that was released (main for a manual run).
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Arcade on the released images
+        run: examples/arcade/test

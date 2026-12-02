@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Integration test of the arcade on the released base images, as CI runs it:
+#   1. build every service from this repository's templates (--pull: the newest release of each image)
+#   2. start the stack and wait for every healthcheck
+#   3. run the integration tests (tests/test_arcade.py) from a container on the same network, and
+#      check the results page (the report service) ran them too and passed
+#   4. check every container runs hardened: nonroot, read-only root filesystem, no capabilities,
+#      no privilege escalation, and no shell in the image
+#   5. restart the stateful services and check their data survived (volumes)
+#   6. print the runtime each service reports (which release of each image ran)
+#
+#   examples/arcade/test [--no-pull] [--keep]
+#     --no-pull  use the base images Docker already has
+#     --keep     leave the stack running afterwards (docker compose -p arcade-test down -v to remove it)
+# Needs Docker with Compose v2.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+PULL=(--pull) KEEP=false
+for arg in "$@"; do
+  case "$arg" in
+    --no-pull) PULL=() ;;
+    --keep) KEEP=true ;;
+    *) echo "usage: $0 [--no-pull] [--keep]" >&2; exit 2 ;;
+  esac
+done
+
+export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-arcade-test}"
+# Not published: the tests reach the site on the compose network (and this can run next to a dev stack).
+export ARCADE_PORT="${ARCADE_PORT:-127.0.0.1:0}" ARCADE_REPORT_PORT="${ARCADE_REPORT_PORT:-127.0.0.1:0}"
+compose() { docker compose --profile test "$@"; }
+step() { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
+fail() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
+summary() { if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then printf '%s\n' "$@" >>"$GITHUB_STEP_SUMMARY"; fi; }
+
+cleanup() {
+  local rc=$?
+  if [ "$rc" -ne 0 ]; then
+    step "logs (failure)"
+    compose ps -a || true
+    compose logs --no-color --tail 40 || true
+  fi
+  if $KEEP; then
+    echo "stack left running: docker compose -p $COMPOSE_PROJECT_NAME --profile test down -v"
+  else
+    compose down -v --remove-orphans >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT
+
+step "build every service from the templates ${PULL[*]+(pulling the newest base images)}"
+compose build ${PULL[@]+"${PULL[@]}"}
+
+step "start the stack and wait for the healthchecks"
+docker compose up -d --wait --wait-timeout 240
+
+step "integration tests"
+compose run --rm tests
+
+step "the results page (report service) ran the same checks"
+report="$(compose run --rm -T tests -c '
+import json, time, urllib.request
+for _ in range(90):
+    state = json.load(urllib.request.urlopen("http://report:8091/results.json"))
+    if state["status"] not in ("waiting", "running"):
+        break
+    time.sleep(2)
+print(json.dumps(state))
+')"
+jq -r '.checks[] | "\(.status)\t\(.group)\t\(.name)"' <<<"$report" | column -t -s $'\t'
+[ "$(jq -r .status <<<"$report")" = passed ] || fail "the report service's run did not pass: $(jq -c .summary <<<"$report")"
+
+step "every container runs hardened"
+printf '%-12s %-12s %-9s %-8s %-22s %s\n' SERVICE USER READONLY CAPDROP SECURITY_OPT SHELL
+hardened_ok=true
+for service in $(docker compose ps --services | sort); do
+  cid="$(docker compose ps -q "$service")"
+  read -r user readonly capdrop secopt <<<"$(docker inspect -f \
+    '{{.Config.User}} {{.HostConfig.ReadonlyRootfs}} {{join .HostConfig.CapDrop ","}} {{join .HostConfig.SecurityOpt ","}}' "$cid")"
+  if docker exec "$cid" /bin/sh -c true >/dev/null 2>&1; then shell=present; else shell=none; fi
+  printf '%-12s %-12s %-9s %-8s %-22s %s\n' "$service" "$user" "$readonly" "$capdrop" "$secopt" "$shell"
+  if [ "$user" != 65532:65532 ] || [ "$readonly" != true ] || [ "$capdrop" != ALL ] ||
+     [ "$secopt" != no-new-privileges:true ] || [ "$shell" != none ]; then
+    hardened_ok=false
+  fi
+done
+$hardened_ok || fail "a container is not running hardened (see the table)"
+
+step "restart the stateful services; their data must survive"
+docker compose restart players scores reviews
+# reviews-web lives in reviews' network namespace, which the restart replaced.
+docker compose restart reviews-web
+docker compose up -d --wait --wait-timeout 240
+compose run --rm -e ARCADE_PHASE=after-restart tests -m unittest -v test_arcade.AfterRestart
+
+step "runtimes (the newest release of each image family)"
+runtimes="$(compose run --rm -T tests -c '
+import json, urllib.request
+health = json.load(urllib.request.urlopen("http://web:8080/api/health"))
+for name, s in sorted(health["services"].items()):
+    print(name + "\t" + s.get("runtime", ""))
+')"
+column -t -s $'\t' <<<"$runtimes"
+summary "### Arcade example: passed" "" "| Service | Runtime |" "|---|---|" \
+  "$(awk -F'\t' '{printf "| %s | %s |\n", $1, $2}' <<<"$runtimes")" "" \
+  "#### Integration checks" "" "| Status | Group | Check | Description |" "|---|---|---|---|" \
+  "$(jq -r '.checks[] | "| \(.status) | \(.group) | \(.name) | \(.description) |"' <<<"$report")"
+
+step "the arcade works on the released images"
