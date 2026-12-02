@@ -22,8 +22,17 @@ concurrency:
 
 jobs:
   arcade:
-    # After a release only if it succeeded (the images it published are the ones to test).
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    # After a release only if it succeeded (the images it published are the ones to test), and only
+    # for a release of a push to this repository's default branch. workflow_run runs with this
+    # repository's token whatever triggered the release, and the checkout below runs code from the
+    # released commit: these conditions keep that commit one already on the default branch, never
+    # one from a fork, even if the release workflow's triggers change.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == github.event.repository.default_branch &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -34,6 +43,8 @@ jobs:
         with:
           # The commit that was released (main for a manual run).
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          # The test runs code from the repository: don't leave the token in .git/config for it.
+          persist-credentials: false
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
