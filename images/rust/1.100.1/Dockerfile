@@ -12,15 +12,15 @@
 # The package pins in this RUN (every package, dependencies included) are generated: don't edit them
 # by hand. scripts/wolfi-lock rewrites them from x-wolfi.packages in compose.yaml, and the weekly
 # wolfi-update workflow runs it and opens a PR when Wolfi has newer builds.
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:f451ed0bb366a673c00f8c785c525714aee443096c7e2376b7b98aa0b74c88d7 AS rootfs
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd AS rootfs
 ARG NONROOT_ID=65532
 RUN mkdir -p /rootfs/etc/apk \
   && cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
   && apk add --no-cache --no-scripts --root=/rootfs --initdb \
-    ca-certificates-bundle=20261020-r1 \
-    glibc-2.44-locale-posix=2.44-r31 \
-    glibc-2.44=2.44-r31 \
-    ld-linux-2.44=2.44-r31 \
+    ca-certificates-bundle=20261118-r0 \
+    glibc-2.44-locale-posix=2.44-r32 \
+    glibc-2.44=2.44-r32 \
+    ld-linux-2.44=2.44-r32 \
     libgcc=16.2.0-r5 \
     tzdata=2026f-r1 \
     wolfi-baselayout=20230201-r31 \
@@ -42,7 +42,7 @@ RUN cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
     cyrus-sasl-heimdal-libs=2.1.28-r59 \
     gcc=16.2.0-r5 \
     gdbm=1.26-r10 \
-    glibc-2.44-dev=2.44-r31 \
+    glibc-2.44-dev=2.44-r32 \
     gmp=6.3.0-r14 \
     heimdal-libs=7.8.0-r56 \
     isl=0.28-r7 \
@@ -55,9 +55,9 @@ RUN cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
     libbrotlidec1=1.2.1-r4 \
     libbrotlienc1=1.2.1-r4 \
     libcom_err=1.47.4-r6 \
-    libcrypt1-2.44=2.44-r31 \
-    libcurl-openssl4=8.23.0-r4 \
-    libffi=3.8.2-r0 \
+    libcrypt1-2.44=2.44-r32 \
+    libcurl-openssl4=8.23.0-r5 \
+    libffi=3.8.3-r0 \
     libgomp=16.2.0-r5 \
     libidn2=2.3.8-r13 \
     libldap-2.6=2.6.14-r0 \
@@ -72,23 +72,23 @@ RUN cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
     libxcrypt=4.5.2-r8 \
     libxml2=2.15.0-r0 \
     libzstd1=1.6.0-r0 \
-    linux-headers=7.3.6-r0 \
+    linux-headers=7.3.8-r0 \
     lmdb=0.9.35-r4 \
     mpc=1.4.1-r4 \
     mpfr=4.2.2-r6 \
-    ncurses-terminfo-base=6.6.20261128-r0 \
-    ncurses=6.6.20261128-r0 \
+    ncurses-terminfo-base=6.6.20261205-r0 \
+    ncurses=6.6.20261205-r0 \
     nghttp3=1.19.0-r1 \
     ngtcp2=1.26.0-r1 \
     openssf-compiler-options=20250904-r12 \
     openssl-3.6-libcrypto=3.6.5-r7 \
     openssl-3.6-libssl=3.6.5-r7 \
-    openssl-4.0-libcrypto=4.0.3-r8 \
-    openssl-4.0-libssl=4.0.3-r8 \
-    openssl-provider-legacy-allowed=4.1.0-r1 \
+    openssl-4.0-libcrypto=4.0.4-r0 \
+    openssl-4.0-libssl=4.0.4-r0 \
+    openssl-provider-legacy-allowed=4.1.1-r0 \
     posix-cc-wrappers=2-r11 \
     readline=8.3-r4 \
-    rust-1.100=1.100.1-r0 \
+    rust-1.100=1.100.1-r1 \
     sqlite-libs=3.54.1-r1 \
     zlib=1.4-r0 \
   && rm -rf /rootfs/etc/apk/keys /rootfs/etc/apk/repositories /rootfs/var/cache/apk \
