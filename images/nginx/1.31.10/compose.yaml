@@ -46,7 +46,7 @@ x-build: &build
 
 services:
   run:
-    image: ${REGISTRY:-local/base-images}/nginx:1.31.10-r0
+    image: ${REGISTRY:-local/base-images}/nginx:1.31.10-r1
     build:
       <<: *build
       target: run
