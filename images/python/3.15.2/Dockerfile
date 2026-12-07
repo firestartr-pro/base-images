@@ -9,41 +9,41 @@
 # The package pins in this RUN (every package, dependencies included) are generated: don't edit them
 # by hand. scripts/wolfi-lock rewrites them from x-wolfi.packages in compose.yaml, and the weekly
 # wolfi-update workflow runs it and opens a PR when Wolfi has newer builds.
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:be019c1c74fe69204a42c4e10bc4d886a49bf5403ffa74374ef7baa408fc9a26 AS rootfs
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd AS rootfs
 ARG NONROOT_ID=65532
 RUN mkdir -p /rootfs/etc/apk \
   && cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
   && apk add --no-cache --no-scripts --root=/rootfs --initdb \
-    ca-certificates-bundle=20261020-r0 \
+    ca-certificates-bundle=20261118-r0 \
     gdbm=1.26-r10 \
-    glibc-2.44-locale-posix=2.44-r24 \
-    glibc-2.44=2.44-r24 \
-    ld-linux-2.44=2.44-r24 \
+    glibc-2.44-locale-posix=2.44-r32 \
+    glibc-2.44=2.44-r32 \
+    ld-linux-2.44=2.44-r32 \
     libbrotlicommon1=1.2.1-r4 \
     libbrotlidec1=1.2.1-r4 \
     libbrotlienc1=1.2.1-r4 \
     libbz2-1=1.0.8-r31 \
-    libexpat1=2.10.0-r1 \
-    libffi=3.8.1-r0 \
+    libexpat1=2.11.0-r0 \
+    libffi=3.8.3-r0 \
     libgcc=16.2.0-r5 \
     libstdc++=16.2.0-r5 \
-    libuuid=2.42.4-r3 \
-    libzstd1=1.5.7-r15 \
+    libuuid=2.42.4-r4 \
+    libzstd1=1.6.0-r0 \
     mpdecimal=4.0.1-r7 \
-    ncurses-terminfo-base=6.6.20261121-r0 \
-    ncurses=6.6.20261121-r0 \
-    openssl-4.0-libcrypto=4.0.3-r8 \
-    openssl-4.0-libssl=4.0.3-r8 \
-    openssl-provider-legacy-allowed=4.1.0-r0 \
-    py3-pip-wheel=26.2.2-r3 \
-    python-3.15-base=3.15.2_git20261120-r0 \
-    python-3.15-runtime=3.15.2_git20261120-r0 \
-    python-3.15=3.15.2_git20261120-r0 \
+    ncurses-terminfo-base=6.6.20261205-r0 \
+    ncurses=6.6.20261205-r0 \
+    openssl-4.0-libcrypto=4.0.4-r0 \
+    openssl-4.0-libssl=4.0.4-r0 \
+    openssl-provider-legacy-allowed=4.1.1-r0 \
+    py3-pip-wheel=26.3-r0 \
+    python-3.15-base=3.15.2_git20261204-r0 \
+    python-3.15-runtime=3.15.2_git20261204-r0 \
+    python-3.15=3.15.2_git20261204-r0 \
     readline=8.3-r4 \
     sqlite-libs=3.54.1-r1 \
     tzdata=2026f-r1 \
     wolfi-baselayout=20230201-r31 \
-    xz=5.8.4-r2 \
+    xz=5.8.5-r0 \
     zlib=1.4-r0 \
   && rm -rf /rootfs/etc/apk/keys /rootfs/etc/apk/repositories /rootfs/var/cache/apk \
   && echo "nonroot:x:${NONROOT_ID}:${NONROOT_ID}:nonroot:/home/nonroot:/sbin/nologin" >>/rootfs/etc/passwd \
@@ -57,11 +57,11 @@ RUN mkdir -p /rootfs/etc/apk \
 FROM rootfs AS rootfs-build
 RUN cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
   && apk add --no-cache --no-scripts --root=/rootfs \
-    busybox=1.38.0-r3 \
-    libcrypt1-2.44=2.44-r24 \
+    busybox=1.38.0-r4 \
+    libcrypt1-2.44=2.44-r32 \
     libxcrypt=4.5.2-r8 \
-    py3.15-pip-base=26.2.2-r3 \
-    py3.15-pip=26.2.2-r3 \
+    py3.15-pip-base=26.3-r0 \
+    py3.15-pip=26.3-r0 \
     py3.15-setuptools=84.2.1-r1 \
   && rm -rf /rootfs/etc/apk/keys /rootfs/etc/apk/repositories /rootfs/var/cache/apk \
   && chroot /rootfs /bin/busybox --install -s
