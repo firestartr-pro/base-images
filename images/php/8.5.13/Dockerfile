@@ -12,38 +12,38 @@
 # wolfi-update workflow runs it and opens a PR when Wolfi has newer builds.
 # php-fpm's pool runs as whoever starts it (nonroot), so its user/group settings are removed: they
 # only apply when it starts as root, and would log a notice on every start.
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:f451ed0bb366a673c00f8c785c525714aee443096c7e2376b7b98aa0b74c88d7 AS rootfs
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd AS rootfs
 ARG NONROOT_ID=65532
 RUN mkdir -p /rootfs/etc/apk \
   && cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
   && apk add --no-cache --no-scripts --root=/rootfs --initdb \
     bzip2=1.0.8-r31 \
-    ca-certificates-bundle=20261020-r1 \
+    ca-certificates-bundle=20261118-r0 \
     cyrus-sasl-heimdal-libs=2.1.28-r59 \
     gdbm=1.26-r10 \
-    glibc-2.44-iconv-common=2.44-r31 \
-    glibc-2.44-locale-posix=2.44-r31 \
-    glibc-2.44=2.44-r31 \
+    glibc-2.44-iconv-common=2.44-r32 \
+    glibc-2.44-locale-posix=2.44-r32 \
+    glibc-2.44=2.44-r32 \
     heimdal-libs=7.8.0-r56 \
     icu79-data-full=79.1-r2 \
     keyutils-libs=1.6.3-r42 \
     krb5-conf=1.0-r11 \
     krb5-libs=1.22.3-r0 \
-    ld-linux-2.44=2.44-r31 \
+    ld-linux-2.44=2.44-r32 \
     libbrotlicommon1=1.2.1-r4 \
     libbrotlidec1=1.2.1-r4 \
     libbrotlienc1=1.2.1-r4 \
     libbz2-1=1.0.8-r31 \
     libcom_err=1.47.4-r6 \
-    libcrypt1-2.44=2.44-r31 \
-    libcurl-openssl4=8.23.0-r4 \
+    libcrypt1-2.44=2.44-r32 \
+    libcurl-openssl4=8.23.0-r5 \
     libgcc=16.2.0-r5 \
     libicu79=79.1-r2 \
     libidn2=2.3.8-r13 \
     libldap-2.6=2.6.14-r0 \
     libnghttp2-14=1.71.0-r2 \
     libpcre2-8-0=10.49-r4 \
-    libpq-19=19.0-r0 \
+    libpq-19=19.0-r1 \
     libpsl=0.23.3-r5 \
     libsodium=1.0.22-r5 \
     libstdc++=16.2.0-r5 \
@@ -54,16 +54,16 @@ RUN mkdir -p /rootfs/etc/apk \
     libxml2=2.15.4-r6 \
     libzip=1.12.1-r1 \
     lmdb=0.9.35-r4 \
-    ncurses-terminfo-base=6.6.20261128-r0 \
-    ncurses=6.6.20261128-r0 \
+    ncurses-terminfo-base=6.6.20261205-r0 \
+    ncurses=6.6.20261205-r0 \
     nghttp3=1.19.0-r1 \
     ngtcp2=1.26.0-r1 \
     oniguruma=6.9.10-r8 \
     openssl-3.6-libcrypto=3.6.5-r7 \
     openssl-3.6-libssl=3.6.5-r7 \
-    openssl-4.0-libcrypto=4.0.3-r8 \
-    openssl-4.0-libssl=4.0.3-r8 \
-    openssl-provider-legacy-allowed=4.1.0-r1 \
+    openssl-4.0-libcrypto=4.0.4-r0 \
+    openssl-4.0-libssl=4.0.4-r0 \
+    openssl-provider-legacy-allowed=4.1.1-r0 \
     php-8.5-bcmath-config=8.5.13-r1 \
     php-8.5-bcmath=8.5.13-r1 \
     php-8.5-config=8.5.13-r1 \
@@ -134,7 +134,7 @@ RUN cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
   && apk add --no-cache --no-scripts --root=/rootfs \
     busybox=1.38.0-r4 \
     composer=2.11.3-r0 \
-    git=2.56.1-r3 \
+    git=2.56.1-r4 \
     libexpat1=2.11.0-r0 \
     php-8.5-phar-config=8.5.13-r1 \
     php-8.5-phar=8.5.13-r1 \
