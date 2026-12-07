@@ -49,12 +49,12 @@ x-build: &build
 
 services:
   run:
-    image: ${REGISTRY:-local/base-images}/java:25.0.5.1-r0
+    image: ${REGISTRY:-local/base-images}/java:25.0.5.1-r1
     build:
       <<: *build
       target: run
   build:
-    image: ${REGISTRY:-local/base-images}/java:25.0.5.1-r0-build
+    image: ${REGISTRY:-local/base-images}/java:25.0.5.1-r1-build
     build:
       <<: *build
       target: build
