@@ -11,29 +11,29 @@
 # The package pins in this RUN (every package, dependencies included) are generated: don't edit them
 # by hand. scripts/wolfi-lock rewrites them from x-wolfi.packages in compose.yaml, and the weekly
 # wolfi-update workflow runs it and opens a PR when Wolfi has newer builds.
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:f451ed0bb366a673c00f8c785c525714aee443096c7e2376b7b98aa0b74c88d7 AS rootfs
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd AS rootfs
 ARG NONROOT_ID=65532
 RUN mkdir -p /rootfs/etc/apk \
   && cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
   && apk add --no-cache --no-scripts --root=/rootfs --initdb \
     alsa-lib=1.2.16.1-r6 \
-    ca-certificates-bundle=20261020-r1 \
-    ca-certificates=20261020-r1 \
+    ca-certificates-bundle=20261118-r0 \
+    ca-certificates=20261118-r0 \
     fontconfig-config=2.18.4-r0 \
     freetype=2.15.0-r0 \
     giflib=6.1.3-r5 \
-    glibc-2.44-locale-posix=2.44-r31 \
-    glibc-2.44=2.44-r31 \
-    java-cacerts=20261020-r1 \
+    glibc-2.44-locale-posix=2.44-r32 \
+    glibc-2.44=2.44-r32 \
+    java-cacerts=20261118-r0 \
     java-common-jre=0.2-r5 \
     lcms2=2.20-r0 \
-    ld-linux-2.44=2.44-r31 \
+    ld-linux-2.44=2.44-r32 \
     libbrotlicommon1=1.2.1-r4 \
     libbrotlidec1=1.2.1-r4 \
     libbrotlienc1=1.2.1-r4 \
     libbz2-1=1.0.8-r31 \
     libexpat1=2.11.0-r0 \
-    libffi=3.8.2-r0 \
+    libffi=3.8.3-r0 \
     libfontconfig1=2.18.4-r0 \
     libgcc=16.2.0-r5 \
     libjpeg-turbo=3.2.1-r1 \
@@ -47,14 +47,14 @@ RUN mkdir -p /rootfs/etc/apk \
     libxi=1.8.4-r0 \
     libxrender=0.9.13-r0 \
     libxtst=1.2.6-r0 \
-    openjdk-25-default-jvm=25.0.5.1-r2 \
-    openjdk-25-jre-headless=25.0.5.1-r2 \
-    openjdk-25-jre=25.0.5.1-r2 \
-    openssl-4.0-libcrypto=4.0.3-r8 \
-    openssl-provider-legacy-allowed=4.1.0-r1 \
+    openjdk-25-default-jvm=25.0.5.1-r3 \
+    openjdk-25-jre-headless=25.0.5.1-r3 \
+    openjdk-25-jre=25.0.5.1-r3 \
+    openssl-4.0-libcrypto=4.0.4-r0 \
+    openssl-provider-legacy-allowed=4.1.1-r0 \
     p11-kit-trust=0.26.6-r0 \
     p11-kit=0.26.6-r0 \
-    ttf-dejavu=2.37-r10 \
+    ttf-dejavu=2.37-r11 \
     tzdata=2026f-r1 \
     wolfi-baselayout=20230201-r31 \
     zlib=1.4-r0 \
@@ -71,10 +71,10 @@ FROM rootfs AS rootfs-build
 RUN cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
   && apk add --no-cache --no-scripts --root=/rootfs \
     busybox=1.38.0-r4 \
-    libcrypt1-2.44=2.44-r31 \
+    libcrypt1-2.44=2.44-r32 \
     libxcrypt=4.5.2-r8 \
     maven-3.9=3.9.16-r4 \
-    openjdk-25=25.0.5.1-r2 \
+    openjdk-25=25.0.5.1-r3 \
   && rm -rf /rootfs/etc/apk/keys /rootfs/etc/apk/repositories /rootfs/var/cache/apk \
   && chroot /rootfs /bin/busybox --install -s
 
