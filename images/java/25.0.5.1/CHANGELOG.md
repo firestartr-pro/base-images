@@ -2,6 +2,27 @@
 
 One entry per released revision, newest first. Written by the release workflow from the pull request description.
 
+## 25.0.5.1-r1 — 2026-12-09 ([#7](https://github.com/firestartr-pro/base-images/pull/7)) · `eeadea7`
+
+Rebuild of java 25.0.5.1 on updated Wolfi packages:
+
+- `ca-certificates-bundle`: 20261020-r1 → 20261118-r0
+- `ca-certificates`: 20261020-r1 → 20261118-r0
+- `glibc-2.44-locale-posix`: 2.44-r31 → 2.44-r32
+- `glibc-2.44`: 2.44-r31 → 2.44-r32
+- `java-cacerts`: 20261020-r1 → 20261118-r0
+- `ld-linux-2.44`: 2.44-r31 → 2.44-r32
+- `libcrypt1-2.44`: 2.44-r31 → 2.44-r32
+- `libffi`: 3.8.2-r0 → 3.8.3-r0
+- `openjdk-25-default-jvm`: 25.0.5.1-r2 → 25.0.5.1-r3
+- `openjdk-25-jre-headless`: 25.0.5.1-r2 → 25.0.5.1-r3
+- `openjdk-25-jre`: 25.0.5.1-r2 → 25.0.5.1-r3
+- `openjdk-25`: 25.0.5.1-r2 → 25.0.5.1-r3
+- `openssl-4.0-libcrypto`: 4.0.3-r8 → 4.0.4-r0
+- `openssl-provider-legacy-allowed`: 4.1.0-r1 → 4.1.1-r0
+- `ttf-dejavu`: 2.37-r10 → 2.37-r11
+- wolfi-base: `sha256:f451ed0bb366` → `sha256:cc7d4006ee76`
+
 ## 25.0.5.1-r0 — 2026-12-02 ([#2](https://github.com/firestartr-pro/base-images/pull/2)) · `14d37e5`
 
 - First release in this repository: the same image as in the generic base-images repository, built from pinned Wolfi packages, at revision `r0`.
