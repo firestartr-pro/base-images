@@ -21,7 +21,9 @@ const DESTINATION = "/topic/arcade.events";
 const events = [];
 const streams = new Set();
 const broker = { ws: null, connected: false, server: null, published: 0, received: 0, stopping: false };
-let nextId = 1;
+// The broker sends a heart-beat at least this often (asked for in CONNECT); after three missed ones
+// the connection is taken as dead (a half-open TCP connection never closes on its own).
+const HEARTBEAT_MS = 10000;
 
 function json(res, status, body) {
   res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
@@ -40,17 +42,46 @@ function frame(command, headers, body = "") {
   return `${command}\n${lines.join("\n")}\n\n${body}\0`;
 }
 
-function parseFrame(raw) {
-  const text = raw.replace(/^[\r\n]+/, ""); // heart-beats are bare newlines
-  const split = text.indexOf("\n\n");
-  const head = text.slice(0, split).split("\n");
-  const command = head.shift();
-  const headers = {};
-  for (const line of head) {
-    const colon = line.indexOf(":");
-    if (colon > 0 && !(line.slice(0, colon) in headers)) headers[line.slice(0, colon)] = line.slice(colon + 1);
+// STOMP 1.2 header values escape \r, \n, : and \ (not in CONNECTED, which this decodes the same way:
+// its values have none of them).
+function unescapeHeader(value) {
+  return value.replace(/\\([rnc\\])/g, (_, c) => ({ r: "\r", n: "\n", c: ":", "\\": "\\" })[c]);
+}
+
+// Takes the complete frames off the front of a byte buffer. Returns them and the bytes left over (a
+// frame split across WebSocket messages). Bare EOLs between frames are heart-beats. A body is read by
+// its content-length header when there is one (it may contain NUL bytes), else up to the NUL.
+function takeFrames(buffer) {
+  const frames = [];
+  for (;;) {
+    let start = 0;
+    while (start < buffer.length && (buffer[start] === 0x0a || buffer[start] === 0x0d)) start++;
+    buffer = buffer.subarray(start);
+    let headEnd = buffer.indexOf("\n\n");
+    let sep = 2;
+    const crlf = buffer.indexOf("\r\n\r\n");
+    if (crlf >= 0 && (headEnd < 0 || crlf < headEnd)) [headEnd, sep] = [crlf, 4];
+    if (headEnd < 0) return { frames, rest: buffer };
+    const lines = buffer.subarray(0, headEnd).toString("utf8").split(/\r?\n/);
+    const command = lines.shift();
+    const headers = {};
+    for (const line of lines) {
+      const colon = line.indexOf(":");
+      const name = unescapeHeader(line.slice(0, colon));
+      if (colon > 0 && !(name in headers)) headers[name] = unescapeHeader(line.slice(colon + 1));
+    }
+    const bodyStart = headEnd + sep;
+    let bodyEnd;
+    if (headers["content-length"] !== undefined) {
+      bodyEnd = bodyStart + Number(headers["content-length"]);
+      if (buffer.length <= bodyEnd) return { frames, rest: buffer }; // body or its NUL not here yet
+    } else {
+      bodyEnd = buffer.indexOf(0, bodyStart);
+      if (bodyEnd < 0) return { frames, rest: buffer };
+    }
+    frames.push({ command, headers, body: buffer.subarray(bodyStart, bodyEnd).toString("utf8") });
+    buffer = buffer.subarray(bodyEnd + 1);
   }
-  return { command, headers, body: text.slice(split + 2) };
 }
 
 // An event back from the broker: into the history and out to every live stream.
@@ -62,26 +93,40 @@ function deliver(event) {
 
 function connectBroker() {
   const ws = new WebSocket(BROKER_URL, ["v12.stomp"]);
+  ws.binaryType = "arraybuffer"; // binary frames as bytes (the default is a Blob)
   broker.ws = ws;
-  let buffer = "";
+  let buffer = Buffer.alloc(0);
+  let lastSeen = Date.now();
+  let watchdog;
   ws.addEventListener("open", () => {
     ws.send(frame("CONNECT", {
-      "accept-version": "1.2", host: BROKER_VHOST, login: BROKER_USER, passcode: BROKER_PASSWORD, "heart-beat": "0,0",
+      "accept-version": "1.2", host: BROKER_VHOST, login: BROKER_USER, passcode: BROKER_PASSWORD,
+      "heart-beat": `0,${HEARTBEAT_MS}`, // we send none; the broker sends one every HEARTBEAT_MS
     }));
   });
   ws.addEventListener("message", (message) => {
-    buffer += typeof message.data === "string" ? message.data : Buffer.from(message.data).toString();
-    for (let end = buffer.indexOf("\0"); end >= 0; end = buffer.indexOf("\0")) {
-      const raw = buffer.slice(0, end);
-      buffer = buffer.slice(end + 1);
-      if (!raw.trim()) continue;
-      const { command, headers, body } = parseFrame(raw);
+    lastSeen = Date.now();
+    const data = typeof message.data === "string" ? Buffer.from(message.data, "utf8") : Buffer.from(message.data);
+    const { frames, rest } = takeFrames(Buffer.concat([buffer, data]));
+    buffer = rest;
+    for (const { command, headers, body } of frames) {
       if (command === "CONNECTED") {
         // Frames on one connection are handled in order: once SUBSCRIBE is sent, every SEND after it
         // comes back to this instance.
         ws.send(frame("SUBSCRIBE", { id: "feed", destination: DESTINATION, ack: "auto" }));
         broker.server = headers.server ?? "unknown";
         broker.connected = true;
+        // The broker's heart-beats come every max(its cx, our cy) ms; none if its cx is 0.
+        const [brokerCx] = (headers["heart-beat"] ?? "0,0").split(",").map(Number);
+        if (brokerCx > 0) {
+          const interval = Math.max(brokerCx, HEARTBEAT_MS);
+          watchdog = setInterval(() => {
+            if (Date.now() - lastSeen > 3 * interval) {
+              console.error(`events: no heart-beat from the broker for ${3 * interval} ms, reconnecting`);
+              ws.close();
+            }
+          }, interval);
+        }
         console.log(`events: connected to ${broker.server} at ${BROKER_URL}, vhost ${BROKER_VHOST}`);
       } else if (command === "MESSAGE") {
         broker.received++;
@@ -98,6 +143,7 @@ function connectBroker() {
   });
   ws.addEventListener("error", () => {}); // "close" follows, and reconnects
   ws.addEventListener("close", () => {
+    clearInterval(watchdog);
     if (broker.ws === ws) {
       if (broker.connected) console.log("events: broker connection lost, reconnecting");
       broker.ws = null;
@@ -131,8 +177,13 @@ const server = http.createServer(async (req, res) => {
       return json(res, 400, { detail: "invalid JSON" });
     }
     if (!body?.type) return json(res, 422, { detail: "type is required" });
-    if (!broker.connected) return json(res, 503, { detail: "the message broker is not connected" });
-    const event = { id: nextId++, at: new Date().toISOString(), ...body };
+    // Checked again on the socket itself: between the broker's close frame and the "close" event,
+    // a send would be dropped without an error.
+    if (!broker.connected || broker.ws?.readyState !== WebSocket.OPEN) {
+      return json(res, 503, { detail: "the message broker is not connected" });
+    }
+    // A UUID, not a counter: unique across restarts and events instances, as the stream's ids.
+    const event = { id: crypto.randomUUID(), at: new Date().toISOString(), ...body };
     broker.ws.send(frame("SEND", { destination: DESTINATION, "content-type": "application/json" }, JSON.stringify(event)));
     broker.published++;
     return json(res, 201, event);
