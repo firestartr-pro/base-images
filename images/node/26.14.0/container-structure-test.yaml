@@ -1,0 +1,79 @@
+# container-structure-test: https://github.com/GoogleContainerTools/container-structure-test
+# Run it with scripts/test (same as CI): `scripts/test images/node/26.14.0`.
+schemaVersion: "2.0.0"
+
+metadataTest:
+  user: "65532:65532"
+  workdir: /app
+  entrypoint: ["/usr/bin/node"]
+  envVars:
+    - key: NODE_ENV
+      value: production
+    - key: SSL_CERT_FILE
+      value: /etc/ssl/certs/ca-certificates.crt
+  # Every OCI label must be present and non-empty.
+  labels:
+    - { key: org.opencontainers.image.vendor, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.authors, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.licenses, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.title, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.description, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.source, value: "^https://github\\.com/.+", isRegex: true }
+    - { key: org.opencontainers.image.revision, value: "^[0-9a-f]{40}(-dirty)?$", isRegex: true }
+    - { key: org.opencontainers.image.ref.name, value: "^node:26\\.14\\.0-r[0-9]+$", isRegex: true }
+    - { key: org.opencontainers.image.version, value: "^26\\.14\\.0-r[0-9]+$", isRegex: true }
+    - { key: org.opencontainers.image.created, value: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T", isRegex: true }
+    - { key: org.opencontainers.image.documentation, value: "^https://github\\.com/.+/README\\.md$", isRegex: true }
+
+fileExistenceTests:
+  # Hardening: no shell, no busybox, no package manager.
+  - { name: "no /bin/sh", path: /bin/sh, shouldExist: false }
+  - { name: "no /bin/ash", path: /bin/ash, shouldExist: false }
+  - { name: "no /bin/bash", path: /bin/bash, shouldExist: false }
+  - { name: "no busybox", path: /bin/busybox, shouldExist: false }
+  - { name: "no apk", path: /sbin/apk, shouldExist: false }
+  - { name: "no apk (usr)", path: /usr/bin/apk, shouldExist: false }
+  - { name: "no npm", path: /usr/bin/npm, shouldExist: false }
+  - { name: "no npx", path: /usr/bin/npx, shouldExist: false }
+  - { name: "no corepack", path: /usr/bin/corepack, shouldExist: false }
+  # What scanners and the runtime need.
+  - { name: "apk database kept for scanners", path: /lib/apk/db/installed, shouldExist: true }
+  - { name: "os-release", path: /etc/os-release, shouldExist: true }
+  - { name: "CA bundle", path: /etc/ssl/certs/ca-certificates.crt, shouldExist: true }
+  - { name: "timezone data", path: /usr/share/zoneinfo/Europe/Madrid, shouldExist: true }
+  - { name: "/tmp is sticky and world-writable", path: /tmp, shouldExist: true, permissions: "dtrwxrwxrwx" }
+  - { name: "/app owned by nonroot", path: /app, shouldExist: true, uid: 65532, gid: 65532 }
+
+fileContentTests:
+  - name: "nonroot user"
+    path: /etc/passwd
+    expectedContents: ["(?m)^nonroot:x:65532:65532:"]
+  - name: "nonroot group"
+    path: /etc/group
+    expectedContents: ["(?m)^nonroot:x:65532:"]
+  - name: "Wolfi"
+    path: /etc/os-release
+    expectedContents: ["(?m)^ID=wolfi$"]
+
+commandTests:
+  - name: "Node.js version"
+    command: /usr/bin/node
+    args: ["--version"]
+    expectedOutput: ["(?m)^v26\\.14\\.0$"]
+  - name: "runs as nonroot"
+    command: /usr/bin/node
+    args: ["-e", "console.log(process.getuid(), process.getgid())"]
+    expectedOutput: ["(?m)^65532 65532$"]
+  - name: "native bindings: OpenSSL, ICU, zlib, brotli"
+    command: /usr/bin/node
+    args: ["-e", "const c=require('crypto'),z=require('zlib');z.brotliCompressSync('x');console.log(typeof process.versions.openssl, new Intl.DateTimeFormat('es-ES',{month:'long',timeZone:'Europe/Madrid'}).format(new Date(Date.UTC(2026,0,15))), c.getHashes().includes('sha256'))"]
+    expectedOutput: ["(?m)^string enero true$"]
+  - name: "TLS trust store loads"
+    command: /usr/bin/node
+    args: ["-e", "console.log(require('tls').rootCertificates.length > 100)"]
+    expectedOutput: ["(?m)^true$"]
+  - name: "system paths are not writable"
+    command: /usr/bin/node
+    args: ["-e", "require('fs').writeFileSync('/usr/lib/x', 'x')"]
+    exitCode: 1
+    expectedError: ["EACCES"]
