@@ -26,12 +26,8 @@ on:
 permissions:
   contents: read
 
-# A PR's runs share a group, so a new push cancels the previous run. On docs/release-* branches each
-# commit gets its own group: scripts/docs-commit pushes twice (the branch, created at main, then the
-# docs commit on it), and with one group per branch whichever run GitHub created second cancelled
-# the other, sometimes the docs commit's, which then failed the release's docs job.
 concurrency:
-  group: pr-verify-${{ github.event.pull_request.number || github.sha }}
+  group: pr-verify-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
