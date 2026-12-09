@@ -2,7 +2,7 @@
 
 Every request goes to the site's nginx (BASE_URL), so each one crosses the whole stack:
 nginx (spa) -> gateway (go) -> players (python) / scores (java) -> validator (rust)
-                            -> reviews (nginx + php-fpm) / events (node).
+                            -> reviews (nginx + php-fpm) / events (node) <-> rabbitmq.
 
     python3 -m unittest -v test_arcade                 the whole suite (the first run)
     python3 -m unittest -v test_arcade.AfterRestart    after restarting the stateful services
@@ -12,13 +12,14 @@ import os
 import queue
 import re
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
 import uuid
 
 BASE = os.environ.get("BASE_URL", "http://web:8080")
-SERVICES = {"gateway", "players", "scores", "validator", "reviews", "events"}
+SERVICES = {"gateway", "players", "scores", "validator", "reviews", "events", "rabbitmq"}
 # Created by the first run and checked again after the restart (volumes).
 KEEPER = "keeper-of-scores"
 
@@ -37,6 +38,35 @@ def call(method, path, body=None, timeout=10):
     text = raw.decode()
     is_json = headers.get("Content-Type", "").startswith("application/json")
     return status, headers, (json.loads(text) if is_json and text else text)
+
+
+def follow_stream():
+    """Follows /api/events/stream in a thread. Returns a queue of the events it receives, once the
+    stream is connected."""
+    received = queue.Queue()
+    ready = threading.Event()
+
+    def follow():
+        with urllib.request.urlopen(BASE + "/api/events/stream", timeout=20) as stream:
+            for raw in stream:
+                line = raw.decode().strip()
+                if line == ": connected":
+                    ready.set()
+                elif line.startswith("data: "):
+                    received.put(json.loads(line[6:]))
+
+    threading.Thread(target=follow, daemon=True).start()
+    assert ready.wait(10), "the event stream did not connect"
+    return received
+
+
+def wait_for(received, player, types):
+    """Waits until the stream has delivered an event of each type for the player."""
+    seen = set()
+    while seen != types:
+        event = received.get(timeout=10)
+        if event.get("player") == player:
+            seen.add(event["type"])
 
 
 def new_player(prefix="p"):
@@ -80,12 +110,12 @@ class Health(unittest.TestCase):
     """The gateway (Go) and every service behind it."""
 
     def test_every_service_is_up_and_reports_its_runtime(self):
-        """The gateway reaches all six services, and each reports its runtime."""
+        """The gateway reaches all six services and RabbitMQ, and each reports its runtime."""
         status, _, health = call("GET", "/api/health")
         self.assertEqual(status, 200, health)
         self.assertEqual(set(health["services"]), SERVICES)
         expected = {"gateway": "go", "players": "python", "scores": "java", "validator": "rustc",
-                    "reviews": "php", "events": "node"}
+                    "reviews": "php", "events": "node", "rabbitmq": "rabbitmq 4."}
         for name, prefix in expected.items():
             self.assertEqual(health["services"][name]["status"], "ok", name)
             self.assertTrue(health["services"][name]["runtime"].startswith(prefix), health["services"][name])
@@ -193,36 +223,33 @@ class Reviews(unittest.TestCase):
 
 
 class Events(unittest.TestCase):
-    """events: Node.js server-sent events, end to end."""
+    """events: Node.js server-sent events, end to end, through RabbitMQ."""
 
     def test_scores_and_reviews_reach_the_live_stream(self):
-        """A score and a review reach a live event stream (nginx -> gateway -> node, unbuffered)."""
-        received = queue.Queue()
-        ready = threading.Event()
-
-        def follow():
-            with urllib.request.urlopen(BASE + "/api/events/stream", timeout=20) as stream:
-                for raw in stream:
-                    line = raw.decode().strip()
-                    if line == ": connected":
-                        ready.set()
-                    elif line.startswith("data: "):
-                        received.put(json.loads(line[6:]))
-
-        threading.Thread(target=follow, daemon=True).start()
-        self.assertTrue(ready.wait(10), "the event stream did not connect")
-
+        """A score and a review reach a live event stream (nginx -> gateway -> node -> RabbitMQ -> node, unbuffered)."""
+        received = follow_stream()
         player = new_player("live")
         call("POST", "/api/scores", {"playerId": player["id"], "game": "snake", "score": 300, "seconds": 60})
         call("POST", "/api/reviews", {"playerId": player["id"], "game": "snake", "rating": 4, "text": "Live!"})
-        seen = set()
-        while seen != {"score", "review"}:
-            event = received.get(timeout=10)
-            if event.get("player") == player["name"]:
-                seen.add(event["type"])
+        wait_for(received, player["name"], {"score", "review"})
 
         _, _, history = call("GET", "/api/events?type=score")
         self.assertIn(player["name"], [e["player"] for e in history])
+
+    def test_events_go_through_rabbitmq(self):
+        """events is connected to RabbitMQ (Web-STOMP, the vhost RABBITMQ_VHOST created) and every event it publishes comes back from the broker."""
+        status, _, before = call("GET", "/api/events/broker")
+        self.assertEqual(status, 200, before)
+        self.assertTrue(before["connected"], before)
+        self.assertTrue(before["server"].startswith("RabbitMQ/4."), before)
+        self.assertEqual(before["vhost"], "arcade")
+        received = follow_stream()
+        player = new_player("broker")
+        call("POST", "/api/reviews", {"playerId": player["id"], "game": "pong", "rating": 3, "text": "via the broker"})
+        wait_for(received, player["name"], {"review"})
+        _, _, after = call("GET", "/api/events/broker")
+        self.assertGreater(after["published"], before["published"])
+        self.assertGreater(after["received"], before["received"])
 
 
 class Persistence(unittest.TestCase):
@@ -245,7 +272,8 @@ class Persistence(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("ARCADE_PHASE") == "after-restart", "only after the services restart")
 class AfterRestart(unittest.TestCase):
-    """The data of the first run survived a restart (SQLite and JSON lines on volumes)."""
+    """The data of the first run survived a restart (SQLite and JSON lines on volumes), and events
+    reconnected to the restarted broker."""
 
     def test_player_survived(self):
         """The player written before the restart is still there (SQLite volume)."""
@@ -261,6 +289,30 @@ class AfterRestart(unittest.TestCase):
         """The review written before the restart is still listed (SQLite volume)."""
         _, _, reviews = call("GET", "/api/reviews?game=pong")
         self.assertIn(KEEPER, [r["player"] for r in reviews])
+
+    def test_live_feed_after_the_broker_restarted(self):
+        """events reconnected to the restarted RabbitMQ (its user and vhost on the data volume), and the live feed works again."""
+        # events can look healthy for a while after the broker restarts, before it has reconnected
+        # (its healthcheck only fails after several misses): wait for the connection itself, or the
+        # review's event is published to nowhere (reviews publishes it best-effort).
+        for _ in range(60):
+            status, _, broker = call("GET", "/api/events/broker")
+            if status == 200 and broker.get("connected"):
+                break
+            time.sleep(1)
+        self.assertTrue(broker.get("connected"), broker)
+        received = follow_stream()
+        _, _, player = call("GET", f"/api/players?name={KEEPER}")
+        # The first request after a restart can hit a connection the gateway kept open to the old
+        # container (a POST isn't retried by the proxy): retry until the review is created.
+        for _ in range(10):
+            status, _, review = call("POST", "/api/reviews",
+                                     {"playerId": player[0]["id"], "game": "snake", "rating": 5, "text": "after the restart"})
+            if status == 201:
+                break
+            time.sleep(1)
+        self.assertEqual(status, 201, review)
+        wait_for(received, KEEPER, {"review"})
 
 
 if __name__ == "__main__":

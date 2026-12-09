@@ -49,6 +49,11 @@ Every image is:
 - **Traceable:** OCI labels, an SBOM (SPDX) and a provenance attestation per build, plus an
   immutable `<version>-r<revision>` tag.
 
+**Tool and service images:** [`kubectl`](images/kubectl/) (for Kubernetes jobs) and
+[`rabbitmq`](images/rabbitmq/) (a message broker) aren't language runtimes, and have a shell on
+purpose: job scripts and RabbitMQ's start-up scripts need one. Everything else holds: non-root,
+pinned Wolfi packages, no package manager, read-only-rootfs ready, scanned and traceable.
+
 Use them in either of two ways ([details](#two-ways-to-use-them)):
 
 - **your own Dockerfile**: a short multi-stage file, build on `<tag>-build`, run on `<tag>`;
@@ -90,8 +95,9 @@ Build on `-build` and run on the plain tag **of the same release**, so the runti
 your dependencies is exactly the one that runs them. A tag without a variant suffix is always the
 run variant.
 
-`nginx` is the exception: it has only the run variant, because a site is built with another
-image's build variant (`node:<tag>-build`) and copied in.
+`nginx`, `kubectl` and `rabbitmq` are the exceptions: they have only the run variant. A site is
+built with another image's build variant (`node:<tag>-build`) and copied into `nginx`; nothing is
+built on `kubectl` or `rabbitmq`, so they have no template either.
 
 ### Two ways to use them
 
@@ -103,7 +109,7 @@ Pick an image from the [Images](#images) table, then either:
 | Best when | your build has extra steps, or you want full control | your app is a standard app of its language |
 | Works with | any Docker tool or CI | `docker compose`, or `docker buildx build` with a git URL |
 
-Every image has a matching template:
+Every language image has a matching template:
 
 | Image | Template |
 |---|---|
@@ -179,9 +185,10 @@ running hardened.
 
 ### A complete example
 
-[`examples/arcade`](examples/arcade/) is a small app with one service per image family (Go gateway,
+[`examples/arcade`](examples/arcade/) is a small app with one service per language image (Go gateway,
 Python, Java, Rust, PHP and Node.js services, and a single-page app on nginx), each built from its
-template with a plain `compose.yaml`, running hardened. CI runs it after every release as an
+template with a plain `compose.yaml`, running hardened. Its live feed goes through RabbitMQ, run from
+the `rabbitmq` image. CI runs it after every release as an
 integration test of the newest images and templates.
 
 ### Which tag
@@ -255,7 +262,7 @@ images/<image>/<version>/
   CHANGELOG.md                    release notes per revision (written by the release)
 templates/<name>/Dockerfile       ready-made app Dockerfiles on these images (python, node, go, rust,
                                   java, php, spa); see templates/README.md
-examples/arcade/                  one app using every image family and template, integration-tested
+examples/arcade/                  one app using every language image and template, and rabbitmq, integration-tested
                                   after every release
 scripts/                          shared tooling, the same locally and in CI; each script explains
                                   itself in its header (build, test, lint, wolfi-lock, release, ...)

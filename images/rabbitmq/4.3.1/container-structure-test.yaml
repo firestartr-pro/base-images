@@ -1,0 +1,82 @@
+# container-structure-test: https://github.com/GoogleContainerTools/container-structure-test
+# Run it with scripts/test (same as CI): `scripts/test images/rabbitmq/4.3.1`.
+# Unlike the language images it has a shell on purpose (RabbitMQ's start-up scripts and its own
+# launch scripts need one), but no package manager.
+# (container-structure-test expands $VARIABLES in command args itself, so the commands use none.)
+schemaVersion: "2.0.0"
+
+metadataTest:
+  user: "65532:65532"
+  entrypoint: ["/opt/iamguarded/scripts/rabbitmq/entrypoint.sh"]
+  cmd: ["/opt/iamguarded/scripts/rabbitmq/run.sh"]
+  exposedPorts: ["4369", "5551", "5552", "5671", "5672", "15671", "15672", "25672"]
+  envVars:
+    - { key: HOME, value: /opt/iamguarded/rabbitmq/.rabbitmq }
+    - { key: PATH, value: "^/opt/iamguarded/erlang/bin:/opt/iamguarded/rabbitmq/sbin:", isRegex: true }
+    - { key: SSL_CERT_FILE, value: /etc/ssl/certs/ca-certificates.crt }
+  # Every OCI label must be present and non-empty.
+  labels:
+    - { key: org.opencontainers.image.vendor, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.authors, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.licenses, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.title, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.description, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.source, value: "^https://github\\.com/.+", isRegex: true }
+    - { key: org.opencontainers.image.revision, value: "^[0-9a-f]{40}(-dirty)?$", isRegex: true }
+    - { key: org.opencontainers.image.ref.name, value: "^rabbitmq:4\\.3\\.1-r[0-9]+$", isRegex: true }
+    - { key: org.opencontainers.image.version, value: "^4\\.3\\.1-r[0-9]+$", isRegex: true }
+    - { key: org.opencontainers.image.created, value: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T", isRegex: true }
+    - { key: org.opencontainers.image.documentation, value: "^https://github\\.com/.+/README\\.md$", isRegex: true }
+
+fileExistenceTests:
+  # No package manager. The shell is there for the start-up scripts.
+  - { name: "no apk", path: /sbin/apk, shouldExist: false }
+  - { name: "no apk (usr)", path: /usr/bin/apk, shouldExist: false }
+  - { name: "bash", path: /bin/bash, shouldExist: true }
+  # The start-up scripts and the CLIs probes use.
+  - { name: "entrypoint", path: /opt/iamguarded/scripts/rabbitmq/entrypoint.sh, shouldExist: true }
+  - { name: "run.sh", path: /opt/iamguarded/scripts/rabbitmq/run.sh, shouldExist: true }
+  - { name: "nodeshutdown.sh (preStop)", path: /opt/iamguarded/scripts/rabbitmq/nodeshutdown.sh, shouldExist: true }
+  - { name: "rabbitmq-diagnostics (probes)", path: /opt/iamguarded/rabbitmq/sbin/rabbitmq-diagnostics, shouldExist: true }
+  - { name: "rabbitmqctl", path: /opt/iamguarded/rabbitmq/sbin/rabbitmqctl, shouldExist: true }
+  - { name: "erl", path: /opt/iamguarded/erlang/bin/erl, shouldExist: true }
+  # The writable directories belong to nonroot and group 0 (group-writable, for an arbitrary uid in group 0).
+  - { name: "configuration dir", path: /opt/iamguarded/rabbitmq/etc/rabbitmq, shouldExist: true, uid: 65532, gid: 0 }
+  - { name: "home (Erlang cookie)", path: /opt/iamguarded/rabbitmq/.rabbitmq, shouldExist: true, uid: 65532, gid: 0 }
+  - { name: "data dir", path: /opt/iamguarded/rabbitmq/.rabbitmq/mnesia, shouldExist: true, uid: 65532, gid: 0 }
+  - { name: "init scripts dir", path: /docker-entrypoint-initdb.d, shouldExist: true }
+  # What scanners and the runtime need.
+  - { name: "apk database kept for scanners", path: /lib/apk/db/installed, shouldExist: true }
+  - { name: "os-release", path: /etc/os-release, shouldExist: true }
+  - { name: "CA bundle", path: /etc/ssl/certs/ca-certificates.crt, shouldExist: true }
+  - { name: "timezone data", path: /usr/share/zoneinfo/Europe/Madrid, shouldExist: true }
+  - { name: "/tmp is sticky and world-writable", path: /tmp, shouldExist: true, permissions: "dtrwxrwxrwx" }
+
+fileContentTests:
+  - name: "nonroot user"
+    path: /etc/passwd
+    expectedContents: ["(?m)^nonroot:x:65532:65532:"]
+  - name: "nonroot group"
+    path: /etc/group
+    expectedContents: ["(?m)^nonroot:x:65532:"]
+  - name: "Wolfi"
+    path: /etc/os-release
+    expectedContents: ["(?m)^ID=wolfi$"]
+
+commandTests:
+  - name: "rabbitmq version"
+    command: /opt/iamguarded/rabbitmq/sbin/rabbitmqctl
+    args: ["version"]
+    expectedOutput: ["4\\.3\\.1"]
+  - name: "erlang runs"
+    command: /opt/iamguarded/erlang/bin/erl
+    args: ["-noshell", "-eval", "io:format(\"otp ~s~n\", [erlang:system_info(otp_release)]), halt()."]
+    expectedOutput: ["otp [0-9]+"]
+  - name: "nonroot can write the data, configuration, home, lib and log dirs"
+    command: /bin/bash
+    args: ["-c", "test -w /opt/iamguarded/rabbitmq/.rabbitmq/mnesia && test -w /opt/iamguarded/rabbitmq/etc/rabbitmq && test -w /opt/iamguarded/rabbitmq/.rabbitmq && test -w /opt/iamguarded/rabbitmq/var/lib/rabbitmq && test -w /opt/iamguarded/rabbitmq/var/log/rabbitmq && echo writable"]
+    expectedOutput: ["writable"]
+  - name: "procps ps -p (rabbitmqctl wait --pid, which the setup uses before setting a secure password)"
+    command: /bin/bash
+    args: ["-c", "ps -p 1 -o pid= && echo ps-ok"]
+    expectedOutput: ["ps-ok"]
