@@ -21,3 +21,7 @@ Rebuild of php 8.5.13 on updated Wolfi packages:
 - `openssl-4.0-libssl`: 4.0.3-r8 → 4.0.4-r0
 - `openssl-provider-legacy-allowed`: 4.1.0-r1 → 4.1.1-r0
 - wolfi-base: `sha256:f451ed0bb366` → `sha256:cc7d4006ee76`
+
+## 8.5.13-r0 — 2026-12-02 ([#2](https://github.com/firestartr-pro/base-images/pull/2)) · `14d37e5`
+
+- First release in this repository: the same image as in the generic base-images repository, built from pinned Wolfi packages, at revision `r0`.

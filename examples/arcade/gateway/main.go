@@ -48,7 +48,10 @@ type result struct {
 
 // brokerHealth reads RabbitMQ's /api/overview: up, and which RabbitMQ and Erlang it runs.
 func brokerHealth(ctx context.Context) result {
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, broker.url+"/api/overview", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, broker.url+"/api/overview", nil)
+	if err != nil { // a malformed RABBITMQ_URL
+		return result{Status: err.Error()}
+	}
 	req.SetBasicAuth(broker.user, broker.password)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -81,8 +84,11 @@ func health(w http.ResponseWriter, r *http.Request) {
 		go func() {
 			defer wg.Done()
 			res := result{Status: "ok"}
-			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.url+"/health", nil)
-			resp, err := http.DefaultClient.Do(req)
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.url+"/health", nil)
+			var resp *http.Response
+			if err == nil { // else a malformed <SERVICE>_URL: reported as the status
+				resp, err = http.DefaultClient.Do(req)
+			}
 			switch {
 			case err != nil:
 				res.Status = err.Error()
