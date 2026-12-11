@@ -9,6 +9,7 @@ name: e2e
 
 on:
   workflow_run:
+    # zizmor: ignore[dangerous-triggers] -- the job's `if` only lets through successful releases of pushes to this repository's default branch, never fork code.
     workflows: [release]
     types: [completed]
   workflow_dispatch:
