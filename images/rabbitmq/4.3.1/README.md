@@ -52,7 +52,8 @@ docker run -d --name rabbitmq -p 5672:5672 -p 15672:15672 \
 - In Kubernetes, probes can call `rabbitmq-diagnostics -q ping` (liveness) and
   `rabbitmq-diagnostics -q check_running` (readiness), and a `preStop` hook
   `/opt/iamguarded/scripts/rabbitmq/nodeshutdown.sh -t 30` for a graceful shutdown. Clustering
-  works with the Kubernetes peer discovery plugin.
+  works with the Kubernetes peer discovery plugin. With the RabbitMQ Cluster Operator, see
+  [below](#with-the-rabbitmq-cluster-operator): it sets its own.
 
 ## Running it hardened
 
@@ -79,6 +80,55 @@ volumeMounts:
 ```
 
 The [arcade example](../../../examples/arcade/compose.yaml) runs it like this with Docker Compose.
+
+## With the RabbitMQ Cluster Operator
+
+The image works as the `image` of a `RabbitmqCluster`, with no `override`:
+
+```yaml
+apiVersion: rabbitmq.com/v1beta1
+kind: RabbitmqCluster
+metadata:
+  name: rabbitmq
+spec:
+  replicas: 3
+  image: ghcr.io/firestartr-pro/base-images/rabbitmq:4.3.1-r<N>
+  rabbitmq:
+    additionalConfig: |
+      cluster_partition_handling = pause_minority
+```
+
+The operator runs it differently from the sections above:
+
+- **User:** the pods run as uid `999` in group `0` (`fsGroup: 0`), with a read-only root
+  filesystem. That works because the directories RabbitMQ writes are owned by group 0 and
+  group-writable.
+- **Configuration:** the operator mounts its configuration in `/etc/rabbitmq/conf.d` and the
+  volume for data and the Erlang cookie at `/var/lib/rabbitmq`. Both paths are links into
+  `/opt/iamguarded/rabbitmq`, so RabbitMQ finds them. Configure RabbitMQ through the
+  `RabbitmqCluster` (`spec.rabbitmq.additionalConfig`, `additionalPlugins`). The `RABBITMQ_*`
+  variables above are for running the image on its own.
+- **Users:** the default user comes from the operator's `<name>-default-user` secret. The start-up
+  scripts' default user and password (`iamguarded`) are not created.
+- **Probes and shutdown:** the operator sets its own readiness probe and `preStop` hook
+  (`rabbitmq-upgrade drain`). Both work with this image.
+
+**Not included:** `rabbitmqadmin`, which the official `rabbitmq` image ships. Scripts that call it
+can use the HTTP API with `curl` (included), or run `rabbitmqadmin` from another container.
+
+**Switching an existing cluster to this image:** RabbitMQ doesn't start on data written by a newer
+version. Switch only from the same RabbitMQ version, or from an older one that RabbitMQ supports
+upgrading from.
+
+**Tested with:** Cluster Operator 2.23.3, Messaging Topology Operator 1.20.6 and 3 replicas on
+Kubernetes 1.35 (kind). The tests covered:
+
+- cluster formation;
+- the operator's configuration and default user;
+- data surviving a pod restart;
+- the Topology Operator's objects (vhosts, exchanges, queues, bindings, users, permissions);
+- Prometheus metrics;
+- 2 minutes of load with a node restarted midway, with no message lost, duplicated or corrupted.
 
 ## Build and test locally
 
