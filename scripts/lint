@@ -84,7 +84,10 @@ if [ -n "$(echo "$SCRIPTS" | tr -d ' \n')" ]; then
 fi
 
 if [ "${1:-}" = "--all" ] && [ -d .github/workflows ]; then
-  out="$(docker run --rm -v "$REPO_ROOT:/repo:ro" -w /repo "$ACTIONLINT_IMAGE" -format '{{json .}}' 2>/dev/null || true)"
+  # actionlint predates concurrency.queue (release.yml uses it): ignore that exact error until it
+  # supports the key.
+  out="$(docker run --rm -v "$REPO_ROOT:/repo:ro" -w /repo "$ACTIONLINT_IMAGE" -format '{{json .}}' \
+    -ignore '^unexpected key "queue" for "concurrency" section\.' 2>/dev/null || true)"
   n="$(jq 'length' <<<"${out:-[]}")"
   if [ "$n" -gt 0 ]; then
     jq -r '.[] | "\(.filepath)\t\(.line)\t\(.kind)\t\(.message)"' <<<"$out" |
