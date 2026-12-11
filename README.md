@@ -240,7 +240,7 @@ Everything CI does runs locally with the same scripts (needs Docker with buildx,
 scripts/build images/python/3.15.2        # build (native platform, loaded into Docker)
 scripts/test  images/python/3.15.2        # run variant: structure, pins, dockle, trivy, smoke
 scripts/test  images/python/3.15.2 --variant build
-scripts/lint  --all                       # hadolint (images and templates), shellcheck, actionlint
+scripts/lint  --all                       # hadolint (images and templates), shellcheck, actionlint, zizmor
 scripts/wolfi-lock images/python/3.15.2   # re-resolve Wolfi pins (--check to only compare)
 
 # rehearse a full release against a local registry

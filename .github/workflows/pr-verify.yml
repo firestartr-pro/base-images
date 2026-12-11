@@ -88,6 +88,9 @@ jobs:
         with:
           persist-credentials: false
       - run: bash scripts/lint --all
+        env:
+          # zizmor's online audits (impostor commits, known-vulnerable actions) read public repos.
+          GH_TOKEN: ${{ github.token }}
 
   build:
     needs: plan

@@ -17,6 +17,7 @@ LOCAL_REGISTRY="${LOCAL_REGISTRY:-local/base-images}"
 export HADOLINT_IMAGE="hadolint/hadolint:v2.15.1"
 export SHELLCHECK_IMAGE="koalaman/shellcheck:v0.11.0"
 export ACTIONLINT_IMAGE="rhysd/actionlint:1.7.8"
+export ZIZMOR_IMAGE="ghcr.io/zizmorcore/zizmor:1.33.1"
 export DOCKLE_IMAGE="goodwithtech/dockle:v0.4.15"
 export TRIVY_IMAGE="aquasec/trivy:0.76.2"
 # HTTP client (busybox wget) for the smoke probes of server images (scripts/test).
