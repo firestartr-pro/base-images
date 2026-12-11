@@ -47,6 +47,7 @@ jobs:
           permission-pull-requests: write
           permission-issues: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # zizmor: ignore[artipacked] -- scripts/wolfi-update pushes the update branches with this token.
         with:
           # The app's token, not GITHUB_TOKEN, so the pushed branches and PRs trigger pr-verify.
           token: ${{ steps.app.outputs.token }}

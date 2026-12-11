@@ -1,0 +1,47 @@
+# Lints the workflows when a pull request changes them. Two linters that complement each other:
+# - actionlint: syntax, expressions, runner labels, and shellcheck on `run:` steps;
+# - zizmor: security (injection, credential persistence, dangerous triggers, pinning).
+# A finding that is accepted on purpose gets a `# zizmor: ignore[<audit>] -- <why>` comment inside
+# the flagged step or trigger.
+name: workflow-lint
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+      - ".github/zizmor.yml"
+
+permissions: {}
+
+concurrency:
+  group: workflow-lint-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: actionlint + zizmor
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # check out the repository; zizmor's online audits read public action repos
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+        run: |
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/914e7df21a07ef503a81201c76d2b11c789d3fca/scripts/download-actionlint.bash) \
+            "$ACTIONLINT_VERSION" "$RUNNER_TEMP"
+          "$RUNNER_TEMP/actionlint" -color
+
+      # Runs even when actionlint failed, so one push shows both linters' findings.
+      - name: zizmor
+        if: ${{ !cancelled() }}
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: 1.33.1
+          # Findings as annotations on the pull request; SARIF upload needs code scanning.
+          advanced-security: false
+          annotations: true
