@@ -37,9 +37,13 @@ on:
 permissions:
   contents: read
 
+# One release at a time, in merge order. By default GitHub keeps one pending run per group and
+# cancels the older one, so a burst of merges dropped releases; `queue: max` keeps up to 100
+# waiting. Each run still releases only its own commit's image folders.
 concurrency:
   group: release
   cancel-in-progress: false
+  queue: max
 
 env:
   RELEASE_REGISTRY: ghcr.io/firestartr-pro/base-images

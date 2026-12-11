@@ -26,8 +26,11 @@ on:
 permissions:
   contents: read
 
+# A PR's new push cancels its previous run. On docs/release-* branches each commit gets its own
+# group: scripts/docs-commit pushes twice (create the branch, then commit) and waits for the
+# second run, which must not cancel or be cancelled by the first.
 concurrency:
-  group: pr-verify-${{ github.event.pull_request.number || github.ref }}
+  group: pr-verify-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 env:
