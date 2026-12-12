@@ -37,13 +37,9 @@ on:
 permissions:
   contents: read
 
-# One release at a time, in merge order. By default GitHub keeps one pending run per group and
-# cancels the older one, so a burst of merges dropped releases; `queue: max` keeps up to 100
-# waiting. Each run still releases only its own commit's image folders.
 concurrency:
   group: release
   cancel-in-progress: false
-  queue: max
 
 env:
   RELEASE_REGISTRY: ghcr.io/firestartr-pro/base-images
@@ -60,7 +56,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false
           fetch-depth: 2
       - name: Image folders to release
         id: contexts
@@ -131,8 +126,6 @@ jobs:
     name: release ${{ matrix.dir }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -209,7 +202,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false
           ref: main
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
