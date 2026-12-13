@@ -25,10 +25,11 @@ metadataTest:
     - { key: org.opencontainers.image.documentation, value: "^https://github\\.com/.+/README\\.md$", isRegex: true }
 
 fileExistenceTests:
-  # A shell and npm for build steps, but still no OS package manager: the package set stays pinned.
+  # A shell, npm and yarn for build steps, but still no OS package manager: the package set stays pinned.
   - { name: "/bin/sh", path: /bin/sh, shouldExist: true }
   - { name: "busybox", path: /bin/busybox, shouldExist: true }
   - { name: "npm", path: /usr/bin/npm, shouldExist: true }
+  - { name: "yarn", path: /usr/bin/yarn, shouldExist: true }
   - { name: "no apk", path: /sbin/apk, shouldExist: false }
   - { name: "no apk (usr)", path: /usr/bin/apk, shouldExist: false }
   # What scanners and the runtime need.
@@ -63,6 +64,14 @@ commandTests:
     command: /usr/bin/npm
     args: ["--version"]
     expectedOutput: ["(?m)^[0-9]+\\.[0-9]+\\.[0-9]+$"]
+  - name: "yarn 1 works"
+    command: /usr/bin/yarn
+    args: ["--version"]
+    expectedOutput: ["(?m)^1\\.[0-9]+\\.[0-9]+$"]
+  - name: "yarn install as nonroot (no dependencies, no network)"
+    command: /bin/sh
+    args: ["-c", "mkdir /tmp/y && cd /tmp/y && npm init -y >/dev/null && yarn install --non-interactive >/dev/null && test -f yarn.lock && echo ok"]
+    expectedOutput: ["(?m)^ok$"]
   - name: "node-gyp for native addons"
     command: /usr/bin/node-gyp
     args: ["--version"]

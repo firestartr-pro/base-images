@@ -14,12 +14,12 @@ ghcr.io/firestartr-pro/base-images/node:26                   # floating: newest 
 | Variant | Tag suffix | What it is |
 |---|---|---|
 | **run** | none, or `-run` | the runtime below: no shell, no npm, entrypoint `node` |
-| **build** | `-build` | the same pinned Node plus a shell (busybox), npm and node-gyp; no entrypoint, `CMD ["/bin/sh"]`, no `NODE_ENV`; still nonroot, still no `apk` |
+| **build** | `-build` | the same pinned Node plus a shell (busybox), npm, node-gyp and yarn 1 (classic); no entrypoint, `CMD ["/bin/sh"]`, no `NODE_ENV`; still nonroot, still no `apk` |
 
 | | |
 |---|---|
 | Runtime | Node.js 26.14.0 (`/usr/bin/node`), OpenSSL, full ICU, tzdata |
-| Shell / package manager | **none** (no `sh`, busybox, `apk`, `npm`, `npx` or `corepack`) |
+| Shell / package manager | **none** (no `sh`, busybox, `apk`, `npm`, `npx`, `yarn` or `corepack`) |
 | User | `65532:65532` (`nonroot`), home `/home/nonroot` |
 | Workdir | `/app` (owned by `nonroot`) |
 | Entrypoint | `["/usr/bin/node"]` |
@@ -60,6 +60,9 @@ CMD ["dist/server.js"]
   in are owned by root unless you say otherwise.
 - The runtime sets `NODE_ENV=production`; the build variant doesn't, so `npm ci` installs your
   devDependencies (TypeScript, Vite, ...). Prune them before copying `node_modules`.
+- A project with a `yarn.lock` (yarn 1, classic) uses yarn instead: copy `yarn.lock` in place of
+  `package-lock.json` and run `yarn install --frozen-lockfile`, then `yarn build`. Newer yarn
+  versions (berry) aren't included.
 - Native addons are built for glibc (Wolfi is glibc-based, not musl).
 
 ## Running it hardened

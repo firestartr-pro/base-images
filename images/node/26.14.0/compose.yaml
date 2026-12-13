@@ -3,7 +3,7 @@
 #
 # Two variants of the same release, built from the same pinned packages:
 #   run    node:<version>-r<revision>         distroless runtime (no shell, no package manager)
-#   build  node:<version>-r<revision>-build   the same runtime plus a shell (busybox) and npm (with node-gyp),
+#   build  node:<version>-r<revision>-build   the same runtime plus a shell (busybox), npm (with node-gyp) and yarn 1,
 #                                              for the build stage of a service's Dockerfile
 # The image tag is <version>-r<revision>. Bump the revision on every change to this folder;
 # a new upstream patch gets a new folder instead.
@@ -26,6 +26,7 @@ x-wolfi:
   build-packages:
     - busybox                 # https://github.com/wolfi-dev/os/blob/main/busybox.yaml
     - npm                     # today provided by npm-12: https://github.com/wolfi-dev/os/blob/main/npm-12.yaml
+    - yarn                    # yarn 1 (classic), for projects with a yarn.lock: https://github.com/wolfi-dev/os/blob/main/yarn.yaml
 
 # Shared by both variants.
 x-build: &build
@@ -42,12 +43,12 @@ x-build: &build
 
 services:
   run:
-    image: ${REGISTRY:-local/base-images}/node:26.14.0-r0
+    image: ${REGISTRY:-local/base-images}/node:26.14.0-r1
     build:
       <<: *build
       target: run
   build:
-    image: ${REGISTRY:-local/base-images}/node:26.14.0-r0-build
+    image: ${REGISTRY:-local/base-images}/node:26.14.0-r1-build
     build:
       <<: *build
       target: build
