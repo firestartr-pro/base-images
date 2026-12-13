@@ -62,7 +62,7 @@ commandTests:
   - name: "pip works"
     command: /usr/bin/pip
     args: ["--version"]
-    expectedOutput: ["^pip [0-9]+.* \\(python 3\\.15\\)"]
+    expectedOutput: ["^pip [0-9]+.* \\(python 3\\.14\\)"]
   - name: "venv with pip, as nonroot in /app (copied into the run variant by services)"
     command: /bin/sh
     args: ["-c", "id -u && python3 -m venv /app/.venv && /app/.venv/bin/pip --version >/dev/null && echo ok"]
