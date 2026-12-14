@@ -37,8 +37,9 @@ instead, are in [Using an image](#using-an-image).
 Every image is:
 
 - **Distroless at runtime:** the run image has no shell, no busybox and no package manager. The
-  build image adds only a shell and the language's toolchain or package manager. Both are
-  assembled from pinned [Wolfi](https://github.com/wolfi-dev) packages onto `scratch`.
+  build image adds a shell, the language's toolchain or package manager, and a few debugging
+  tools ([Debugging in production](#debugging-in-production)). Both are assembled from pinned
+  [Wolfi](https://github.com/wolfi-dev) packages onto `scratch`.
 - **Non-root:** runs as `65532:65532` by default.
 - **Read-only-rootfs ready:** tested with `--read-only`, `--cap-drop ALL` and
   `no-new-privileges` on every build.
@@ -93,7 +94,7 @@ Every release comes in two **variants** built from the same pinned packages:
 | Variant | Tag | What it is |
 |---|---|---|
 | **run** | `3.15.2-r0` (or `3.15.2-r0-run`) | distroless runtime for production: no shell, no package manager, nonroot |
-| **build** | `3.15.2-r0-build` | the same runtime plus a shell and the language's package manager (npm, pip, Composer) or toolchain (Go, Rust, JDK and Maven), for the build stage of your Dockerfile |
+| **build** | `3.15.2-r0-build` | the same runtime plus a shell and the language's package manager (npm, pip, Composer) or toolchain (Go, Rust, JDK and Maven), for the build stage of your Dockerfile, plus debugging tools (`curl`, `drill`, `nc`, `jq`) for [debugging in production](#debugging-in-production) |
 
 Build on `-build` and run on the plain tag **of the same release**, so the runtime that installed
 your dependencies is exactly the one that runs them. A tag without a variant suffix is always the
@@ -210,6 +211,23 @@ With a moving tag, build with `--pull`, or Docker may reuse an older copy it alr
 The packages are **internal** to `firestartr-pro`: the workflows of any repository in the org pull
 them with their own `GITHUB_TOKEN` (`packages: read`), with no per-repository grants. Elsewhere,
 `docker login ghcr.io` with a token that has `read:packages`.
+
+## Debugging in production
+
+The run images have no shell, so there is nothing to `kubectl exec` into. To look inside a running
+pod, attach the build variant of the same release as an ephemeral container. You don't need a
+sidecar or any capabilities, and it works in namespaces that enforce Pod Security `restricted`:
+
+```bash
+kubectl debug pod/<pod> -it -c debug \
+  --image=ghcr.io/firestartr-pro/base-images/<image>:<version>-r<N>-build \
+  --target=<container> --profile=restricted -- sh
+```
+
+It sees the app's processes, its files (under `/proc/1/root`) and its network. It brings a shell,
+the language runtime, `curl`, `drill`, `nc` and `jq`. The details are in
+**[docs/prod-debugging.md](docs/prod-debugging.md)**: what you can inspect, matching the uid, live
+debugging for Node and Python, and what doesn't work on hardened nodes and why.
 
 ## How releases work
 
