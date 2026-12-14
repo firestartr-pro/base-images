@@ -1,0 +1,53 @@
+# Build spec for this image (Compose Build Specification).
+# Build it with scripts/build, which is what CI runs too: `scripts/build images/python/3.14.11`.
+#
+# Two variants of the same release, built from the same pinned packages:
+#   run    python:<version>-r<revision>         distroless runtime (no shell, no package manager)
+#   build  python:<version>-r<revision>-build   the same runtime plus a shell (busybox) and pip,
+#                                              for the build stage of a service's Dockerfile
+# The image tag is <version>-r<revision>. Bump the revision on every change to this folder;
+# a new upstream patch gets a new folder instead.
+
+x-wolfi:
+  # Each package links to its Wolfi recipe (github.com/wolfi-dev/os: the upstream source, version
+  # and build steps; one recipe can build several packages). The runtime versions Wolfi
+  # publishes: scripts/wolfi-lock <this folder> --available.
+  # Wolfi package whose upstream version is this image's version.
+  runtime: python-3.14        # https://github.com/wolfi-dev/os/blob/main/python-3.14.yaml
+  # Top-level packages of the runtime (run) image; scripts/wolfi-lock resolves and pins them
+  # (and their dependencies) in the Dockerfile's rootfs stage.
+  packages:
+    - wolfi-baselayout        # https://github.com/wolfi-dev/os/blob/main/wolfi-baselayout.yaml
+    - ca-certificates-bundle  # https://github.com/wolfi-dev/os/blob/main/ca-certificates.yaml
+    - tzdata                  # https://github.com/wolfi-dev/os/blob/main/tzdata.yaml
+    - python-3.14             # https://github.com/wolfi-dev/os/blob/main/python-3.14.yaml
+  # Added on top of `packages` in the build variant only (rootfs-build stage). Adding them must
+  # not change any runtime pin, so both variants run exactly the same python.
+  build-packages:
+    - busybox                 # https://github.com/wolfi-dev/os/blob/main/busybox.yaml
+    - py3.14-pip              # https://github.com/wolfi-dev/os/blob/main/py3-pip.yaml
+
+# Shared by both variants.
+x-build: &build
+  context: .
+  platforms:
+    - linux/amd64
+    - linux/arm64
+  # Build args reach the Dockerfile as `ARG <NAME>` (declared in every stage that uses it).
+  # scripts/build and CI pass them through unchanged; override one for a local build with
+  # `docker buildx bake --set '*.args.NAME=value'`. NONROOT_ID is the uid/gid of the nonroot
+  # user; the structure tests and the smoke test expect the default 65532.
+  args:
+    NONROOT_ID: "65532"
+
+services:
+  run:
+    image: ${REGISTRY:-local/base-images}/python:3.14.11-r0
+    build:
+      <<: *build
+      target: run
+  build:
+    image: ${REGISTRY:-local/base-images}/python:3.14.11-r0-build
+    build:
+      <<: *build
+      target: build
