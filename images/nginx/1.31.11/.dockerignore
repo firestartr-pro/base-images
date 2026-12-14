@@ -1,0 +1,5 @@
+# The Dockerfile copies only the nginx configuration and the default page from the build context.
+*
+!nginx.conf
+!default.conf
+!index.html
