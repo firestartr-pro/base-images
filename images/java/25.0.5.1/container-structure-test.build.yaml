@@ -28,6 +28,10 @@ metadataTest:
 
 fileExistenceTests:
   # A shell, the JDK and Maven for build steps, but still no OS package manager.
+  - { name: "curl (debugging)", path: /usr/bin/curl, shouldExist: true }
+  - { name: "drill (debugging)", path: /usr/bin/drill, shouldExist: true }
+  - { name: "nc (debugging)", path: /usr/bin/nc, shouldExist: true }
+  - { name: "jq (debugging)", path: /usr/bin/jq, shouldExist: true }
   - { name: "/bin/sh", path: /bin/sh, shouldExist: true }
   - { name: "busybox", path: /bin/busybox, shouldExist: true }
   - { name: "javac", path: /usr/lib/jvm/default-jvm/bin/javac, shouldExist: true }
@@ -60,3 +64,7 @@ commandTests:
     command: /bin/sh
     args: ["-c", "id -u && cd /app && printf 'public class X { public static void main(String[] a) { System.out.println(\"built\"); } }\\n' >X.java && javac X.java && jar --create --file x.jar --main-class X X.class && java -jar x.jar"]
     expectedOutput: ["(?m)^65532$", "(?m)^built$"]
+  - name: "debugging tools run without capabilities"
+    command: /bin/sh
+    args: ["-c", "curl --version >/dev/null && drill -v >/dev/null && nc -h 2>&1 | grep -q netcat && echo {} | jq -e . >/dev/null && echo ok"]
+    expectedOutput: ["(?m)^ok$"]

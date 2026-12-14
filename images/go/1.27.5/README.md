@@ -16,6 +16,10 @@ ghcr.io/firestartr-pro/base-images/go:1                   # floating: newest Go 
 | **run** | none, or `-run` | CA certificates, tzdata and the nonroot user: no Go, no libc, no shell; no entrypoint (yours) |
 | **build** | `-build` | Go 1.27.5, git and a shell (busybox); `CGO_ENABLED=0`, `GOTOOLCHAIN=local`; `CMD ["/bin/sh"]`; still nonroot, still no `apk` |
 
+The build variant also carries debugging tools (`curl`, `drill` for DNS, `nc`, `jq`), so it
+can be attached to a running pod as an ephemeral debug container:
+see [Debugging in production](../../../docs/prod-debugging.md).
+
 | | |
 |---|---|
 | Runtime | nothing but your binary: `/etc/ssl/certs/ca-certificates.crt`, `/usr/share/zoneinfo`, `/etc/passwd` |

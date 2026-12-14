@@ -16,6 +16,10 @@ ghcr.io/firestartr-pro/base-images/java:25                    # floating: newest
 | **run** | none, or `-run` | the JRE below: no shell, no compiler, entrypoint `java` |
 | **build** | `-build` | the full JDK (javac, jar, jlink, ...) of the same build, Maven 3.9 and a shell (busybox); `CMD ["/bin/sh"]`; still nonroot, still no `apk` |
 
+The build variant also carries debugging tools (`curl`, `drill` for DNS, `nc`, `jq`), so it
+can be attached to a running pod as an ephemeral debug container:
+see [Debugging in production](../../../docs/prod-debugging.md).
+
 | | |
 |---|---|
 | Runtime | OpenJDK 25.0.5.1 JRE (`/usr/bin/java`), the Java trust store, tzdata |
