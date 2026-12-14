@@ -2,7 +2,7 @@
 #
 # Node.js 26 base image, two variants built from the same pinned Wolfi packages:
 #   run    (default target) distroless, non-root runtime: no shell, no package manager
-#   build  the same runtime plus busybox and npm, for the build stage of a service's Dockerfile
+#   build  the same runtime plus busybox, npm and yarn 1, for the build stage of a service's Dockerfile
 # The pinned package lists and the wolfi-base digest are managed by scripts/wolfi-lock.
 
 # Assemble the root filesystem from Wolfi packages into an empty directory.
@@ -31,7 +31,7 @@ RUN mkdir -p /rootfs/etc/apk \
     nodejs-26=26.15.0-r0 \
     openssl-4.0-libcrypto=4.0.4-r4 \
     openssl-4.0-libssl=4.0.4-r4 \
-    openssl-provider-legacy-allowed=4.1.1-r0 \
+    openssl-provider-legacy-allowed=4.1.1-r1 \
     tzdata=2026f-r1 \
     wolfi-baselayout=20230201-r31 \
     wolfi-openssl-cbom=1-r0 \
@@ -42,7 +42,7 @@ RUN mkdir -p /rootfs/etc/apk \
   && install -d -o "${NONROOT_ID}" -g "${NONROOT_ID}" -m 0750 /rootfs/home/nonroot /rootfs/app \
   && install -d -m 1777 /rootfs/tmp
 
-# Build variant root filesystem: the runtime one plus busybox and npm. busybox is installed
+# Build variant root filesystem: the runtime one plus busybox, npm and yarn 1. busybox is installed
 # without its install script, so its applet links (/bin/sh, ...) are created here.
 # These pins are generated too (x-wolfi.build-packages in compose.yaml, by scripts/wolfi-lock).
 FROM rootfs AS rootfs-build
@@ -53,6 +53,7 @@ RUN cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
     libxcrypt=4.5.2-r8 \
     node-gyp=13.2.0-r1 \
     npm-12=12.2.3-r5 \
+    yarn=1.22.22-r9 \
   && rm -rf /rootfs/etc/apk/keys /rootfs/etc/apk/repositories /rootfs/var/cache/apk \
   && chroot /rootfs /bin/busybox --install -s
 
@@ -64,7 +65,7 @@ LABEL org.opencontainers.image.vendor="firestartr-pro" \
       org.opencontainers.image.authors="firestartr-pro <https://github.com/firestartr-pro>" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.title="Node.js 26 build image" \
-      org.opencontainers.image.description="Node.js 26 (LTS) plus a shell (busybox) and npm, for the build stage of services that run on the node image of the same tag. Same pinned Wolfi packages as the runtime."
+      org.opencontainers.image.description="Node.js 26 (LTS) plus a shell (busybox), npm and yarn 1, for the build stage of services that run on the node image of the same tag. Same pinned Wolfi packages as the runtime."
 
 ENV PATH=/usr/local/bin:/usr/bin:/bin \
     LANG=C.UTF-8 \
