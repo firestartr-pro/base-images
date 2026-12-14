@@ -61,9 +61,15 @@ The feature can't create everything the workflows need. Once per repository:
    environment secret instead of a repository one, for full isolation.
 3. **Merge settings:** squash merge (the PR description becomes the release notes), auto-merge
    allowed and delete branch on merge.
-4. **Package access.** The images are pushed by `GITHUB_TOKEN` and belong to this repository. Give
-   the service repositories that pull them read access in each package's settings (or make the
-   packages internal or public).
+4. **Package access.** The images are pushed by `GITHUB_TOKEN` and belong to this repository, and
+   new packages are private. A service repository's build pulls them with its own `GITHUB_TOKEN`,
+   so it needs read access to each package it builds on:
+   - **In an enterprise-owned organization, make the packages internal** (each package's settings
+     → Change visibility). Any workflow in the enterprise can then pull them, with no
+     per-repository grant, while they stay hidden outside it. The organization must allow internal
+     packages (organization settings → Packages → Package creation).
+   - Otherwise, add each service repository under "Manage Actions access" in each package's
+     settings, or make the packages public.
 5. **Optional, recommended: protect `main`** (§10.1).
 
 Then publish the first release: *Actions → release → Run workflow* with `contexts`
@@ -190,7 +196,7 @@ deployment).
 - `scripts/build` wraps `docker buildx bake` over `compose.yaml`. **CI and developers run the
   same script**, so a local build produces the same image as the release pipeline. Only the
   registry and push flags differ.
-- All tools run as pinned container images (hadolint, shellcheck, actionlint, Dockle, Trivy) or a
+- All tools run as pinned container images (hadolint, shellcheck, actionlint, zizmor, Dockle, Trivy) or a
   checksum-verified binary (container-structure-test).
 - `scripts/test` runs the structure tests, pin check, Dockle, Trivy and the smoke test locally.
   `scripts/release` rehearses a full release against a local registry (`registry:2`).
@@ -203,8 +209,8 @@ For each image folder changed by the PR (`scripts/contexts`). A change that can'
 doesn't count: Markdown (`README.md`, `CHANGELOG.md`), or a `compose.yaml` whose resolved config is
 the same (comments), when it's the folder's only change.
 
-1. **Lint:** hadolint on every Dockerfile and template, shellcheck on every shell script and
-   actionlint on the workflows. Findings appear as PR annotations.
+1. **Lint:** hadolint on every Dockerfile and template, shellcheck on every shell script, and
+   actionlint and zizmor (security) on the workflows. Findings appear as PR annotations.
 2. **Revision check:** if `<version>-r<revision>` already exists in the release registry, fail.
 3. **Build + push snapshot** of every variant to the snapshot registry as
    `<version>-r<rev>[-build]-pr<N>` and `<version>-r<rev>[-build]-pr<N>-<sha>`.
