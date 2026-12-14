@@ -18,7 +18,9 @@ kubectl config use-context smoke >/dev/null
 
 out="$(kubectl version --client 2>&1)" || fail "kubectl version: $out"
 version="$(sed -n 's/^Client Version: //p' <<<"$out")"
-[[ "$version" == v1.37.3* ]] || fail "kubectl version: $out"
+# Only that kubectl answers: container-structure-test.yaml checks the exact version, and
+# wolfi-update keeps that one current when it copies this folder to a new version.
+[[ "$version" == v1.* ]] || fail "kubectl version: $out"
 
 # Manifests rendered by kustomize (built into kubectl, no server needed), read with yq and jq.
 rendered="$(kubectl kustomize /smoke)" || fail "kubectl kustomize: $rendered"
