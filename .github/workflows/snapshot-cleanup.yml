@@ -2,7 +2,6 @@
 # FEATURE_NAME: base_images_repo
 # FEATURE_VERSION: feat/base_images_repo
 # FEATURE_URL: https://github.com/prefapp/features/tree/feat/base_images_repo/packages/base_images_repo
-# FEATURE_GIT_SHA: "aa59823f4de75b14b8202e829f08a115cfceb832"
 
 # Deletes a PR's snapshot tags (<tag>-pr<N> and <tag>-pr<N>-<sha>) when the PR closes.
 name: snapshot-cleanup
@@ -11,9 +10,7 @@ on:
   pull_request:
     types: [closed]
 
-permissions:
-  contents: read
-  packages: write
+permissions: {}
 
 # One at a time: two cleanups pruning the same package at once delete what the other is reading.
 concurrency:
@@ -23,8 +20,13 @@ concurrency:
 jobs:
   cleanup:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read # check out the cleanup scripts
+      packages: write # delete the PR's snapshot tags and untagged manifests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
