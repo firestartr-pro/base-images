@@ -1,0 +1,7 @@
+# Rendered by smoke.sh with `kubectl kustomize /smoke` (a generated name with a content hash).
+resources:
+  - configmap.yaml
+configMapGenerator:
+  - name: smoke
+    literals:
+      - greeting=hello

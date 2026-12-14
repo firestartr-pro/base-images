@@ -1,0 +1,46 @@
+# Build spec for this image (Compose Build Specification).
+# Build it with scripts/build, which is what CI runs too: `scripts/build images/kubectl/1.37.4`.
+#
+# One variant:
+#   run    kubectl:<version>-r<revision>   kubectl and the tools job scripts use (bash, curl, jq, yq, ...)
+# There's no build variant: the run variant already has the shell and tools jobs use.
+# The image tag is <version>-r<revision>. Bump the revision on every change to this folder;
+# a new upstream patch gets a new folder instead.
+
+x-wolfi:
+  # Each package links to its Wolfi recipe (github.com/wolfi-dev/os: the upstream source, version
+  # and build steps; one recipe can build several packages). The runtime versions Wolfi
+  # publishes: scripts/wolfi-lock <this folder> --available.
+  # Wolfi package whose upstream version is this image's version.
+  runtime: kubectl-1.37                  # https://github.com/wolfi-dev/os/blob/main/kubernetes-1.37.yaml
+  # Top-level packages of the image; scripts/wolfi-lock resolves and pins them (and their
+  # dependencies) in the Dockerfile's rootfs stage.
+  packages:
+    - wolfi-baselayout                   # https://github.com/wolfi-dev/os/blob/main/wolfi-baselayout.yaml
+    - ca-certificates-bundle             # https://github.com/wolfi-dev/os/blob/main/ca-certificates.yaml
+    - tzdata                             # https://github.com/wolfi-dev/os/blob/main/tzdata.yaml
+    - kubectl-1.37                       # and the two below: https://github.com/wolfi-dev/os/blob/main/kubernetes-1.37.yaml
+    - kubectl-1.37-default               # /usr/bin/kubectl
+    - bash                               # https://github.com/wolfi-dev/os/blob/main/bash.yaml
+    - busybox                            # https://github.com/wolfi-dev/os/blob/main/busybox.yaml
+    - curl                               # https://github.com/wolfi-dev/os/blob/main/curl.yaml
+    - git                                # https://github.com/wolfi-dev/os/blob/main/git.yaml
+    - jq                                 # https://github.com/wolfi-dev/os/blob/main/jq.yaml
+    - procps                             # https://github.com/wolfi-dev/os/blob/main/procps.yaml
+    - yq                                 # https://github.com/wolfi-dev/os/blob/main/yq.yaml
+
+x-build: &build
+  context: .
+  platforms:
+    - linux/amd64
+    - linux/arm64
+  # NONROOT_ID is the uid/gid of the nonroot user; the structure tests and the smoke test expect 65532.
+  args:
+    NONROOT_ID: "65532"
+
+services:
+  run:
+    image: ${REGISTRY:-local/base-images}/kubectl:1.37.4-r0
+    build:
+      <<: *build
+      target: run
