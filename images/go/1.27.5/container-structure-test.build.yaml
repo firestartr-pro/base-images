@@ -1,0 +1,65 @@
+# container-structure-test for the build variant (go:<tag>-build).
+# Run it with scripts/test (same as CI): `scripts/test images/go/1.27.5 --variant build`.
+schemaVersion: "2.0.0"
+
+metadataTest:
+  user: "65532:65532"
+  workdir: /app
+  entrypoint: []
+  cmd: ["/bin/sh"]
+  envVars:
+    - key: SSL_CERT_FILE
+      value: /etc/ssl/certs/ca-certificates.crt
+    - key: GOTOOLCHAIN
+      value: local
+    - key: CGO_ENABLED
+      value: "0"
+  # Every OCI label must be present and non-empty; version and ref.name carry the -build suffix.
+  labels:
+    - { key: org.opencontainers.image.vendor, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.authors, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.licenses, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.title, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.description, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.source, value: "^https://github\\.com/.+", isRegex: true }
+    - { key: org.opencontainers.image.revision, value: "^[0-9a-f]{40}(-dirty)?$", isRegex: true }
+    - { key: org.opencontainers.image.ref.name, value: "^go:1\\.27\\.5-r[0-9]+-build$", isRegex: true }
+    - { key: org.opencontainers.image.version, value: "^1\\.27\\.5-r[0-9]+-build$", isRegex: true }
+    - { key: org.opencontainers.image.created, value: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T", isRegex: true }
+    - { key: org.opencontainers.image.documentation, value: "^https://github\\.com/.+/README\\.md$", isRegex: true }
+
+fileExistenceTests:
+  # A shell, the toolchain and git for build steps, but still no OS package manager.
+  - { name: "/bin/sh", path: /bin/sh, shouldExist: true }
+  - { name: "busybox", path: /bin/busybox, shouldExist: true }
+  - { name: "go", path: /usr/bin/go, shouldExist: true }
+  - { name: "git", path: /usr/bin/git, shouldExist: true }
+  - { name: "no apk", path: /sbin/apk, shouldExist: false }
+  - { name: "no apk (usr)", path: /usr/bin/apk, shouldExist: false }
+  - { name: "apk database kept for scanners", path: /lib/apk/db/installed, shouldExist: true }
+  - { name: "CA bundle", path: /etc/ssl/certs/ca-certificates.crt, shouldExist: true }
+  - { name: "/tmp is sticky and world-writable", path: /tmp, shouldExist: true, permissions: "dtrwxrwxrwx" }
+  - { name: "/app owned by nonroot", path: /app, shouldExist: true, uid: 65532, gid: 65532 }
+
+fileContentTests:
+  - name: "nonroot user"
+    path: /etc/passwd
+    expectedContents: ["(?m)^nonroot:x:65532:65532:"]
+  - name: "Wolfi"
+    path: /etc/os-release
+    expectedContents: ["(?m)^ID=wolfi$"]
+
+commandTests:
+  - name: "Go version"
+    command: /usr/bin/go
+    args: ["version"]
+    expectedOutput: ["^go version go1\\.27\\.5 linux/"]
+  - name: "pinned toolchain, static builds"
+    command: /usr/bin/go
+    args: ["env", "GOTOOLCHAIN", "CGO_ENABLED"]
+    expectedOutput: ["(?m)^local$", "(?m)^0$"]
+  - name: "shell build step as nonroot builds a static binary in /app"
+    command: /bin/sh
+    args: ["-c", "id -u && cd /app && go mod init example.com/x >/dev/null 2>&1 && printf 'package main\\nfunc main() { println(\"built\") }\\n' >main.go && go build -o x . && ./x && git --version >/dev/null && echo ok"]
+    expectedOutput: ["(?m)^65532$", "(?m)^ok$"]
+    expectedError: ["built"]
