@@ -2,6 +2,7 @@
 # FEATURE_NAME: base_images_repo
 # FEATURE_VERSION: feat/base_images_repo
 # FEATURE_URL: https://github.com/prefapp/features/tree/feat/base_images_repo/packages/base_images_repo
+# FEATURE_GIT_SHA: "e66479c4bcc5f979c673d2fe124ebda3e0af3815"
 
 # Follows Wolfi's rolling updates: opens a PR per image line when Wolfi has a newer upstream
 # version (new folder at r0) or updated packages (revision bump). The PRs then go through
