@@ -2,6 +2,19 @@
 
 One entry per released revision, newest first. Written by the release workflow from the pull request description.
 
+## 25.0.5.1-r2 — 2026-12-14 ([#20](https://github.com/firestartr-pro/base-images/pull/20)) · `50faaa5`
+
+Rebuild of java 25.0.5.1 on updated Wolfi packages:
+
+- `glibc-2.44-locale-posix`: 2.44-r32 → 2.44-r35
+- `glibc-2.44`: 2.44-r32 → 2.44-r35
+- `ld-linux-2.44`: 2.44-r32 → 2.44-r35
+- `libcrypt1-2.44`: 2.44-r32 → 2.44-r35
+- `openssl-4.0-libcrypto`: 4.0.4-r0 → 4.0.4-r4
+- `zlib`: 1.4-r0 → 1.4-r1
+- `wolfi-openssl-cbom` 1-r0 (added)
+- wolfi-base: `sha256:cc7d4006ee76` → `sha256:bfabb3bc9450`
+
 ## 25.0.5.1-r1 — 2026-12-09 ([#7](https://github.com/firestartr-pro/base-images/pull/7)) · `eeadea7`
 
 Rebuild of java 25.0.5.1 on updated Wolfi packages:
