@@ -2,6 +2,7 @@
 # FEATURE_NAME: base_images_repo
 # FEATURE_VERSION: feat/base_images_repo
 # FEATURE_URL: https://github.com/prefapp/features/tree/feat/base_images_repo/packages/base_images_repo
+# FEATURE_GIT_SHA: "e66479c4bcc5f979c673d2fe124ebda3e0af3815"
 
 # Verifies every PR. The final job, pr_verify, is the required status check on main.
 # Also runs on pushes to docs/release-* branches: the release workflow verifies its docs commit there
