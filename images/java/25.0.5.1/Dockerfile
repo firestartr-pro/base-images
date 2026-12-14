@@ -11,7 +11,7 @@
 # The package pins in this RUN (every package, dependencies included) are generated: don't edit them
 # by hand. scripts/wolfi-lock rewrites them from x-wolfi.packages in compose.yaml, and the weekly
 # wolfi-update workflow runs it and opens a PR when Wolfi has newer builds.
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd AS rootfs
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:bfabb3bc945076de490603cd5bd0592c5cc1ae32b5f98450816754a08bd0ab3b AS rootfs
 ARG NONROOT_ID=65532
 RUN mkdir -p /rootfs/etc/apk \
   && cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
@@ -22,12 +22,12 @@ RUN mkdir -p /rootfs/etc/apk \
     fontconfig-config=2.18.4-r0 \
     freetype=2.15.0-r0 \
     giflib=6.1.3-r5 \
-    glibc-2.44-locale-posix=2.44-r32 \
-    glibc-2.44=2.44-r32 \
+    glibc-2.44-locale-posix=2.44-r35 \
+    glibc-2.44=2.44-r35 \
     java-cacerts=20261118-r0 \
     java-common-jre=0.2-r5 \
     lcms2=2.20-r0 \
-    ld-linux-2.44=2.44-r32 \
+    ld-linux-2.44=2.44-r35 \
     libbrotlicommon1=1.2.1-r4 \
     libbrotlidec1=1.2.1-r4 \
     libbrotlienc1=1.2.1-r4 \
@@ -50,14 +50,15 @@ RUN mkdir -p /rootfs/etc/apk \
     openjdk-25-default-jvm=25.0.5.1-r3 \
     openjdk-25-jre-headless=25.0.5.1-r3 \
     openjdk-25-jre=25.0.5.1-r3 \
-    openssl-4.0-libcrypto=4.0.4-r0 \
+    openssl-4.0-libcrypto=4.0.4-r4 \
     openssl-provider-legacy-allowed=4.1.1-r0 \
     p11-kit-trust=0.26.6-r0 \
     p11-kit=0.26.6-r0 \
     ttf-dejavu=2.37-r11 \
     tzdata=2026f-r1 \
     wolfi-baselayout=20230201-r31 \
-    zlib=1.4-r0 \
+    wolfi-openssl-cbom=1-r0 \
+    zlib=1.4-r1 \
   && rm -rf /rootfs/etc/apk/keys /rootfs/etc/apk/repositories /rootfs/var/cache/apk \
   && echo "nonroot:x:${NONROOT_ID}:${NONROOT_ID}:nonroot:/home/nonroot:/sbin/nologin" >>/rootfs/etc/passwd \
   && echo "nonroot:x:${NONROOT_ID}:" >>/rootfs/etc/group \
@@ -71,7 +72,7 @@ FROM rootfs AS rootfs-build
 RUN cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
   && apk add --no-cache --no-scripts --root=/rootfs \
     busybox=1.38.0-r4 \
-    libcrypt1-2.44=2.44-r32 \
+    libcrypt1-2.44=2.44-r35 \
     libxcrypt=4.5.2-r8 \
     maven-3.9=3.9.16-r4 \
     openjdk-25=25.0.5.1-r3 \
