@@ -2,7 +2,6 @@
 # FEATURE_NAME: base_images_repo
 # FEATURE_VERSION: feat/base_images_repo
 # FEATURE_URL: https://github.com/prefapp/features/tree/feat/base_images_repo/packages/base_images_repo
-# FEATURE_GIT_SHA: "aa59823f4de75b14b8202e829f08a115cfceb832"
 
 # Follows Wolfi's rolling updates: opens a PR per image line when Wolfi has a newer upstream
 # version (new folder at r0) or updated packages (revision bump). The PRs then go through
@@ -47,6 +46,7 @@ jobs:
           permission-pull-requests: write
           permission-issues: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # zizmor: ignore[artipacked] -- scripts/wolfi-update pushes the update branches with this token.
         with:
           # The app's token, not GITHUB_TOKEN, so the pushed branches and PRs trigger pr-verify.
           token: ${{ steps.app.outputs.token }}
