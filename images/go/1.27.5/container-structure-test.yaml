@@ -1,0 +1,58 @@
+# container-structure-test: https://github.com/GoogleContainerTools/container-structure-test
+# Run it with scripts/test (same as CI): `scripts/test images/go/1.27.5`.
+# The run variant has nothing to execute (your binary is the entrypoint), so these are metadata and
+# file checks; the smoke test (smoke/) runs a binary compiled on the build variant.
+schemaVersion: "2.0.0"
+
+metadataTest:
+  user: "65532:65532"
+  workdir: /app
+  entrypoint: []
+  cmd: []
+  envVars:
+    - key: SSL_CERT_FILE
+      value: /etc/ssl/certs/ca-certificates.crt
+  # Every OCI label must be present and non-empty.
+  labels:
+    - { key: org.opencontainers.image.vendor, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.authors, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.licenses, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.title, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.description, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.source, value: "^https://github\\.com/.+", isRegex: true }
+    - { key: org.opencontainers.image.revision, value: "^[0-9a-f]{40}(-dirty)?$", isRegex: true }
+    - { key: org.opencontainers.image.ref.name, value: "^go:1\\.27\\.5-r[0-9]+$", isRegex: true }
+    - { key: org.opencontainers.image.version, value: "^1\\.27\\.5-r[0-9]+$", isRegex: true }
+    - { key: org.opencontainers.image.created, value: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T", isRegex: true }
+    - { key: org.opencontainers.image.documentation, value: "^https://github\\.com/.+/README\\.md$", isRegex: true }
+
+fileExistenceTests:
+  # Hardening: no shell, no busybox, no package manager, and no toolchain or libc at all.
+  - { name: "no /bin/sh", path: /bin/sh, shouldExist: false }
+  - { name: "no /bin/ash", path: /bin/ash, shouldExist: false }
+  - { name: "no /bin/bash", path: /bin/bash, shouldExist: false }
+  - { name: "no busybox", path: /bin/busybox, shouldExist: false }
+  - { name: "no apk", path: /sbin/apk, shouldExist: false }
+  - { name: "no apk (usr)", path: /usr/bin/apk, shouldExist: false }
+  - { name: "no go", path: /usr/bin/go, shouldExist: false }
+  - { name: "no Go toolchain", path: /usr/lib/go, shouldExist: false }
+  - { name: "no glibc loader", path: /lib/ld-linux-x86-64.so.2, shouldExist: false }
+  - { name: "no glibc loader (arm64)", path: /lib/ld-linux-aarch64.so.1, shouldExist: false }
+  # What scanners and a static binary need.
+  - { name: "apk database kept for scanners", path: /lib/apk/db/installed, shouldExist: true }
+  - { name: "os-release", path: /etc/os-release, shouldExist: true }
+  - { name: "CA bundle", path: /etc/ssl/certs/ca-certificates.crt, shouldExist: true }
+  - { name: "timezone data", path: /usr/share/zoneinfo/Europe/Madrid, shouldExist: true }
+  - { name: "/tmp is sticky and world-writable", path: /tmp, shouldExist: true, permissions: "dtrwxrwxrwx" }
+  - { name: "/app owned by nonroot", path: /app, shouldExist: true, uid: 65532, gid: 65532 }
+
+fileContentTests:
+  - name: "nonroot user"
+    path: /etc/passwd
+    expectedContents: ["(?m)^nonroot:x:65532:65532:"]
+  - name: "nonroot group"
+    path: /etc/group
+    expectedContents: ["(?m)^nonroot:x:65532:"]
+  - name: "Wolfi"
+    path: /etc/os-release
+    expectedContents: ["(?m)^ID=wolfi$"]
