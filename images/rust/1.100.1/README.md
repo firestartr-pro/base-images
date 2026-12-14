@@ -17,6 +17,10 @@ ghcr.io/firestartr-pro/base-images/rust:1                    # floating: newest 
 | **run** | none, or `-run` | glibc, libgcc (unwinding), CA certificates, tzdata and the nonroot user: no Rust, no shell; no entrypoint (yours) |
 | **build** | `-build` | rustc and cargo 1.100.1, gcc as the linker, glibc headers and a shell (busybox); `CMD ["/bin/sh"]`; still nonroot, still no `apk` |
 
+The build variant also carries debugging tools (`curl`, `drill` for DNS, `nc`, `jq`), so it
+can be attached to a running pod as an ephemeral debug container:
+see [Debugging in production](../../../docs/prod-debugging.md).
+
 | | |
 |---|---|
 | Runtime | glibc and libgcc_s, the same build the build variant links against; CA bundle, tzdata |

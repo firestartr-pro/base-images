@@ -20,6 +20,10 @@ Python 3, not on this line.
 | **run** | none, or `-run` | the runtime below: no shell, no pip, entrypoint `python3` |
 | **build** | `-build` | the same pinned Python plus a shell (busybox) and pip; no entrypoint, `CMD ["/bin/sh"]`; still nonroot, still no `apk` |
 
+The build variant also carries debugging tools (`curl`, `drill` for DNS, `nc`, `jq`), so it
+can be attached to a running pod as an ephemeral debug container:
+see [Debugging in production](../../../docs/prod-debugging.md).
+
 | | |
 |---|---|
 | Runtime | CPython 3.14.11 (`/usr/bin/python3`), OpenSSL 4.0, SQLite 3.55, tzdata |

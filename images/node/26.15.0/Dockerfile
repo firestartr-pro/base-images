@@ -49,10 +49,39 @@ FROM rootfs AS rootfs-build
 RUN cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
   && apk add --no-cache --no-scripts --root=/rootfs \
     busybox=1.38.0-r4 \
+    curl=8.24.0-r0 \
+    cyrus-sasl-heimdal-libs=2.1.28-r59 \
+    drill=1.9.2-r4 \
+    gdbm=1.26-r10 \
+    heimdal-libs=7.8.0-r56 \
+    jq=1.8.2-r5 \
+    keyutils-libs=1.6.3-r42 \
+    krb5-conf=1.0-r11 \
+    krb5-libs=1.22.3-r0 \
+    ldns=1.9.2-r3 \
+    libbsd=0.12.2-r12 \
+    libcom_err=1.47.4-r6 \
     libcrypt1-2.44=2.44-r35 \
+    libcurl-openssl4=8.24.0-r0 \
+    libidn2=2.3.8-r13 \
+    libjq1=1.8.2-r5 \
+    libldap-2.7=2.7.2-r2 \
+    libmd=1.3.0-r3 \
+    libpsl=0.23.3-r5 \
+    libunistring=1.5-r1 \
+    libverto=0.3.2-r12 \
     libxcrypt=4.5.2-r8 \
+    lmdb=0.9.35-r4 \
+    ncurses-terminfo-base=6.6.20261212-r0 \
+    ncurses=6.6.20261212-r0 \
+    netcat-openbsd=1.239-r1 \
+    nghttp3=1.19.0-r1 \
+    ngtcp2=1.26.0-r1 \
     node-gyp=13.2.0-r1 \
     npm-12=12.2.3-r5 \
+    oniguruma=6.9.10-r8 \
+    readline=8.3-r4 \
+    sqlite-libs=3.55.0-r0 \
     yarn=1.22.22-r9 \
   && rm -rf /rootfs/etc/apk/keys /rootfs/etc/apk/repositories /rootfs/var/cache/apk \
   && chroot /rootfs /bin/busybox --install -s

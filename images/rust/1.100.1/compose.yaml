@@ -34,6 +34,12 @@ x-wolfi:
     - gcc                     # https://github.com/wolfi-dev/os/blob/main/gcc.yaml
     - glibc-dev               # today provided by glibc-2.44: https://github.com/wolfi-dev/os/blob/main/glibc-2.44.yaml
     - rust-1.100              # https://github.com/wolfi-dev/os/blob/main/rust-1.100.yaml
+    # Debugging tools, to use this image as an ephemeral debug container next to the run
+    # variant in production (docs/prod-debugging.md). They work without capabilities.
+    - curl                    # https://github.com/wolfi-dev/os/blob/main/curl.yaml
+    - drill                   # DNS queries (like dig): https://github.com/wolfi-dev/os/blob/main/ldns.yaml
+    - netcat-openbsd          # nc: https://github.com/wolfi-dev/os/blob/main/netcat-openbsd.yaml
+    - jq                      # https://github.com/wolfi-dev/os/blob/main/jq.yaml
 
 # The smoke test (scripts/test) compiles smoke/ on the build variant and runs it on the run variant.
 
@@ -52,12 +58,12 @@ x-build: &build
 
 services:
   run:
-    image: ${REGISTRY:-local/base-images}/rust:1.100.1-r1
+    image: ${REGISTRY:-local/base-images}/rust:1.100.1-r2
     build:
       <<: *build
       target: run
   build:
-    image: ${REGISTRY:-local/base-images}/rust:1.100.1-r1-build
+    image: ${REGISTRY:-local/base-images}/rust:1.100.1-r2-build
     build:
       <<: *build
       target: build
