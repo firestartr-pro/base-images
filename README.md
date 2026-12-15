@@ -216,6 +216,9 @@ With a moving tag, build with `--pull`, or Docker may reuse an older copy it alr
 
 ## Contributing
 
+The full guide, covering where to edit, testing locally, what CI does, pull requests from forks
+and common issues, is in **[CONTRIBUTING.md](CONTRIBUTING.md)**. In short:
+
 1. **Change an image**: edit its folder, then **bump the revision** in `compose.yaml`
    (`image: ...:3.15.2-r1`). Releases are immutable: the PR fails if that tag already exists.
 2. **New upstream patch**: copy the folder to the new version (`images/python/3.15.3/`), set
