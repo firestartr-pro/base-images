@@ -32,11 +32,11 @@ services' build stages (§4.3).
 | `.hadolint.yaml`, `.shellcheckrc`, this file | feature | overwritten on upgrade |
 | `images/python/3.15.2/` | you | created once, then yours: the example image, released like any other |
 | `templates/python/Dockerfile`, `templates/README.md` | you | created once; one template per image, evolved with it |
-| `README.md`, `.gitignore` | you | created once; the release rewrites the images table in `README.md` |
+| `README.md`, `.gitignore` | you | created once; pr-verify rewrites the images table in `README.md` |
 
 A file that already exists when the feature is installed is kept as it is: a repository created
-with an initial README keeps it, and the first release appends an `## Images` section with the
-table to it.
+with an initial README keeps it, and the first PR appends an `## Images` section with the table
+to it.
 
 Firestartr writes the feature's files without the executable bit, so the workflows and the scripts
 call each other through their interpreter: `bash scripts/<name>`, `python3 scripts/release-tool.py`.
@@ -46,22 +46,15 @@ Do the same locally.
 
 The feature can't create everything the workflows need. Once per repository:
 
-1. **The release bot.** The `docs` job of `release` (CHANGELOG and README commit) and
-   `wolfi-update` (update PRs) authenticate as the org's Firestartr **state GitHub App**
-   (`fs-<org>-state`, installed on this repository):
-   - variable `FS_STATE_CLIENT_ID`: the app's client ID;
-   - secret `FS_STATE_PEM_FILE`: the app's private key.
-
-   Set them in the component's Firestartr definition (`providers.github.vars.actions` and
-   `secrets.actions`, the key from a secrets definition) or by hand. Without them the images
-   are still built, tested and released; only those two jobs fail, saying what's missing.
-2. **The `release` environment.** Both jobs run in the `release` environment, which GitHub creates on
-   first use. The app may push to `main` without review, so restrict the environment to `main`
-   (*Settings → Environments → release → Deployment branches*) and keep the key there, as an
-   environment secret instead of a repository one, for full isolation.
-3. **Merge settings:** squash merge (the PR description becomes the release notes), auto-merge
+1. **Let GitHub Actions open PRs.** `wolfi-update` opens its PRs with `GITHUB_TOKEN`: enable
+   *Settings → Actions → General → Workflow permissions → Allow GitHub Actions to create and
+   approve pull requests* (in the organization's settings first, if it's off there). Without it
+   only the weekly update fails. No GitHub App, secret or environment is needed: every workflow
+   uses `GITHUB_TOKEN`, and nothing commits to `main` (§7). A workflow's approval can't merge a PR
+   on its own as long as `main` requires a code owner's (§10.1).
+2. **Merge settings:** squash merge (the PR description becomes the release notes), auto-merge
    allowed and delete branch on merge.
-4. **Package access.** The images are pushed by `GITHUB_TOKEN` and belong to this repository, and
+3. **Package access.** The images are pushed by `GITHUB_TOKEN` and belong to this repository, and
    new packages are private. A service repository's build pulls them with its own `GITHUB_TOKEN`,
    so it needs read access to each package it builds on:
    - **In an enterprise-owned organization, make the packages internal** (each package's settings
@@ -70,7 +63,7 @@ The feature can't create everything the workflows need. Once per repository:
      packages (organization settings → Packages → Package creation).
    - Otherwise, add each service repository under "Manage Actions access" in each package's
      settings, or make the packages public.
-5. **Optional, recommended: protect `main`** (§10.1).
+4. **Optional, recommended: protect `main`** (§10.1).
 
 Then publish the first release: *Actions → release → Run workflow* with `contexts`
 `images/python/3.15.2`.
@@ -209,18 +202,28 @@ For each image folder changed by the PR (`scripts/contexts`). A change that can'
 doesn't count: Markdown (`README.md`, `CHANGELOG.md`), or a `compose.yaml` whose resolved config is
 the same (comments), when it's the folder's only change.
 
-1. **Lint:** hadolint on every Dockerfile and template, shellcheck on every shell script, and
+1. **Docs:** the `CHANGELOG.md` entry of every changed image (`<version>-r<revision>`, from the PR
+   description's `## Release notes`) and the README images table (§8), by `scripts/pr-docs`. When
+   they're out of date, pr-verify commits them to the PR branch (one commit signed by GitHub, by
+   `github-actions`). Editing the description re-runs it and rewrites the entry, so `git pull`
+   before your next push. That commit only changes Markdown, so the same run goes on verifying the
+   images and reports `pr_verify` on it as a commit status: GitHub doesn't run workflows on commits
+   made with `GITHUB_TOKEN` (it shows a run awaiting approval instead, which you can ignore). A PR
+   from a fork gets no commit (its token is read-only), and `pr_verify` fails until a maintainer
+   pushes them:
+   `scripts/pr-docs origin/main --pr <N> --body-file <(gh pr view <N> --json body --jq .body)`.
+2. **Lint:** hadolint on every Dockerfile and template, shellcheck on every shell script, and
    actionlint and zizmor (security) on the workflows. Findings appear as PR annotations.
-2. **Revision check:** if `<version>-r<revision>` already exists in the release registry, fail.
-3. **Build + push snapshot** of every variant to the snapshot registry as
+3. **Revision check:** if `<version>-r<revision>` already exists in the release registry, fail.
+4. **Build + push snapshot** of every variant to the snapshot registry as
    `<version>-r<rev>[-build]-pr<N>` and `<version>-r<rev>[-build]-pr<N>-<sha>`.
-4. **Structure tests** per variant and platform: OCI labels, user `65532`, no `/bin/sh`, busybox or
+5. **Structure tests** per variant and platform: OCI labels, user `65532`, no `/bin/sh`, busybox or
    `apk` in the run variant, the runtime works, expected env vars set.
-5. **Dockle** (CIS Docker benchmark) → annotations.
-6. **Trivy:** a fixable CRITICAL vulnerability fails the PR.
-7. **Smoke test:** a tiny app (`smoke-test.*`, or an app built on the image under `smoke/`) run with
+6. **Dockle** (CIS Docker benchmark) → annotations.
+7. **Trivy:** a fixable CRITICAL vulnerability fails the PR.
+8. **Smoke test:** a tiny app (`smoke-test.*`, or an app built on the image under `smoke/`) run with
    `--read-only --cap-drop ALL --security-opt no-new-privileges --user 65532`.
-8. **PR comment** (replaced on each push): what the PR will release, `docker pull` commands for the
+9. **PR comment** (replaced on each push): what the PR will release, `docker pull` commands for the
    snapshots, a **preview of the release notes** and the check results.
 
 ### 7.2 Release (on squash-merge to `main`)
@@ -236,17 +239,16 @@ For each image folder changed by the merged commit (the same rule as §7.1):
 5. Move the floating tags of each variant (§5).
 6. Create a **GitHub Release** `<image>@<version>-r<revision>` with the release notes, both variants'
    digests and tags, the pull commands and the SBOMs (SPDX JSON) as assets.
-7. Land **one docs commit on `main`**: the release notes (from the PR description's
-   `## Release notes`) as the image's `CHANGELOG.md` entry, and the regenerated README images table.
-   The state app (§3) commits it to a temporary `docs/release-*` branch (signed by GitHub), waits
-   for `pr_verify` there, then fast-forwards `main` to it (`scripts/docs-commit`).
+
+The CHANGELOG entry and the README table came with the merged PR (§7.1): the release never commits
+to `main`.
 
 **Firestartr's own commits release nothing.** Firestartr installs and upgrades the feature with
 one commit per file (`ci: <component> <feature version>`, by the org's Firestartr app), so an image
 folder can be half-written at any of them. Publish what they added by hand (§7.3).
 
-Only one release runs at a time, and GitHub keeps only the newest pending run: merge PRs one by one
-and let each release start before the next merge, or re-publish the skipped ones by hand (§7.3).
+Only one release runs at a time; the others wait their turn in merge order (`queue: max`, up to
+100 waiting).
 
 ### 7.3 Manual (re-)publish (`workflow_dispatch` on release)
 
@@ -257,6 +259,9 @@ Without `notes_pr`, the release notes say who re-published the image by hand. An
 with no earlier release gets `First release.` instead, e.g. the image this repository starts with.
 That also applies to a new image folder pushed to `main` without a PR.
 
+A manual publish writes no `CHANGELOG.md` entry (only PRs do, §7.1). The image this repository
+starts with comes with its `First release.` entry already written.
+
 ### 7.4 Wolfi update (weekly, Mondays 06:00 UTC, or by hand)
 
 Re-resolves the pins of the newest folder of every image line against Wolfi and opens PRs:
@@ -264,12 +269,18 @@ Re-resolves the pins of the newest folder of every image line against Wolfi and 
 - dependency updates within the same patch → PR bumping the pins and the **revision**;
 - new upstream patch → PR adding the **new patch folder** at `r0`.
 
-The PRs go through the normal PR verify → review → squash-merge → release flow.
+The PRs are opened with `GITHUB_TOKEN` (§3), which runs no workflow until someone approves it, so
+`wolfi-update` starts pr-verify on each one itself with `workflow_dispatch`. A PR ignores the check
+runs of such a run, so it reports `pr_verify` as a commit status too. Then the PRs go through the
+normal review → squash-merge → release flow.
+
+An update whose branch already has a PR (open, merged or closed) is skipped. If a PR can't be
+opened, the run fails at the end, and the next run pushes its update over that branch and opens it.
 
 ### 7.5 Nightly security scan
 
-Runs Trivy (CRITICAL, fixable) against the **latest revision of every minor version** in the
-README table, both variants, and keeps **one issue per image** in sync: opened or updated with the
+Runs Trivy (CRITICAL, fixable) against the **latest revision of every minor version** (from the
+GitHub Releases), both variants, and keeps **one issue per image** in sync: opened or updated with the
 CVEs and their fixed versions, closed once a clean revision is released.
 
 ### 7.6 Snapshot cleanup
@@ -279,9 +290,16 @@ attestation manifests they leave untagged.
 
 ## 8. README images table
 
-Regenerated on every release between the `images-table` markers of `README.md`: **one row per minor
-version** of each image (its latest patch and revision), with the pull references, compressed size
-per platform, release date, SBOM links, and links to the CHANGELOG, the folder and the README.
+Regenerated by pr-verify (§7.1) between the `images-table` markers of `README.md`, from the image
+folders: **one row per image line** (image + minor version) with the floating `<minor>` tag of each
+variant (always the newest release of the line) and links to the newest folder's CHANGELOG, folder
+and README. The pinned tags are in the CHANGELOG, each entry with a link to its GitHub Release
+(digests, SBOMs).
+
+Nothing in a row depends on the revision: it changes only when an image line or a newer patch
+folder appears. It's an HTML table with each row on several lines, of which only one can change,
+so two PRs that change neighbouring rows (`wolfi-update` opens one per image line, often several at
+once) still merge without conflicts.
 
 ## 9. Supply chain of the repository itself
 
@@ -301,9 +319,9 @@ Firestartr doesn't manage rulesets, so add them by hand in *Settings → Rules �
 
 | Ruleset | Rules | Bypass |
 | --- | --- | --- |
-| `main: reviews` | pull request with approvals | the state app (§3), repository admins |
+| `main: reviews` | pull request with a code owner's approval | repository admins |
 | `main: checks and signatures` | `pr_verify` passes, signed commits, no force-push, no deletion | repository admins |
 
-The app may then push to `main` without a PR, but only commits that passed `pr_verify` and are
-signed. Firestartr's own app must be able to write the feature's files to `main` too: add it to the
-bypass list of both rulesets.
+No workflow needs to bypass them: every change, the CHANGELOG and README included, reaches `main`
+through a PR. Firestartr's own app must be able to write the feature's files to `main`: add it to
+the bypass list of both rulesets.
