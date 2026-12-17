@@ -61,7 +61,7 @@ RUN mkdir -p /rootfs/etc/apk \
     oniguruma=6.9.10-r8 \
     openssl-4.0-libcrypto=4.0.4-r4 \
     openssl-4.0-libssl=4.0.4-r4 \
-    openssl-provider-legacy-allowed=4.1.1-r0 \
+    openssl-provider-legacy-allowed=4.1.1-r1 \
     php-8.5-bcmath-config=8.5.13-r1 \
     php-8.5-bcmath=8.5.13-r1 \
     php-8.5-config=8.5.13-r1 \
@@ -133,8 +133,16 @@ RUN cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
   && apk add --no-cache --no-scripts --root=/rootfs \
     busybox=1.38.0-r4 \
     composer=2.11.4-r0 \
+    curl=8.24.0-r0 \
+    drill=1.9.2-r4 \
     git=2.56.1-r4 \
+    jq=1.8.2-r5 \
+    ldns=1.9.2-r3 \
+    libbsd=0.12.2-r12 \
     libexpat1=2.11.0-r0 \
+    libjq1=1.8.2-r5 \
+    libmd=1.3.0-r3 \
+    netcat-openbsd=1.239-r1 \
     php-8.5-phar-config=8.5.13-r1 \
     php-8.5-phar=8.5.13-r1 \
   && rm -rf /rootfs/etc/apk/keys /rootfs/etc/apk/repositories /rootfs/var/cache/apk \

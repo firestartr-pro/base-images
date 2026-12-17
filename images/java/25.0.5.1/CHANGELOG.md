@@ -1,6 +1,11 @@
 # Changelog: java 25.0.5.1
 
-One entry per released revision, newest first. Written by the release workflow from the pull request description.
+One entry per released revision, newest first. Written by pr-verify from the pull request description.
+
+## 25.0.5.1-r3 ([#26](https://github.com/firestartr-pro/base-images/pull/26)) · [release](https://github.com/firestartr-pro/base-images/releases/tag/java%4025.0.5.1-r3)
+
+- The build variant includes debugging tools, so it can be attached to a running pod as an ephemeral debug container: `curl`, `drill` (DNS), `nc` (netcat-openbsd) and `jq`. See [Debugging in production](https://github.com/firestartr-pro/base-images/blob/main/docs/prod-debugging.md).
+- The run variant is unchanged apart from the current Wolfi builds of its packages.
 
 ## 25.0.5.1-r2 — 2026-12-14 ([#20](https://github.com/firestartr-pro/base-images/pull/20)) · `50faaa5`
 

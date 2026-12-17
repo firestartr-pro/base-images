@@ -30,6 +30,10 @@ metadataTest:
 
 fileExistenceTests:
   # A shell, the toolchain and git for build steps, but still no OS package manager.
+  - { name: "curl (debugging)", path: /usr/bin/curl, shouldExist: true }
+  - { name: "drill (debugging)", path: /usr/bin/drill, shouldExist: true }
+  - { name: "nc (debugging)", path: /usr/bin/nc, shouldExist: true }
+  - { name: "jq (debugging)", path: /usr/bin/jq, shouldExist: true }
   - { name: "/bin/sh", path: /bin/sh, shouldExist: true }
   - { name: "busybox", path: /bin/busybox, shouldExist: true }
   - { name: "go", path: /usr/bin/go, shouldExist: true }
@@ -63,3 +67,7 @@ commandTests:
     args: ["-c", "id -u && cd /app && go mod init example.com/x >/dev/null 2>&1 && printf 'package main\\nfunc main() { println(\"built\") }\\n' >main.go && go build -o x . && ./x && git --version >/dev/null && echo ok"]
     expectedOutput: ["(?m)^65532$", "(?m)^ok$"]
     expectedError: ["built"]
+  - name: "debugging tools run without capabilities"
+    command: /bin/sh
+    args: ["-c", "curl --version >/dev/null && drill -v >/dev/null && nc -h 2>&1 | grep -q netcat && echo {} | jq -e . >/dev/null && echo ok"]
+    expectedOutput: ["(?m)^ok$"]

@@ -31,6 +31,12 @@ x-wolfi:
     - busybox                 # https://github.com/wolfi-dev/os/blob/main/busybox.yaml
     - openjdk-25              # https://github.com/wolfi-dev/os/blob/main/openjdk-25.yaml
     - maven-3.9               # https://github.com/wolfi-dev/os/blob/main/maven-3.9.yaml
+    # Debugging tools, to use this image as an ephemeral debug container next to the run
+    # variant in production (docs/prod-debugging.md). They work without capabilities.
+    - curl                    # https://github.com/wolfi-dev/os/blob/main/curl.yaml
+    - drill                   # DNS queries (like dig): https://github.com/wolfi-dev/os/blob/main/ldns.yaml
+    - netcat-openbsd          # nc: https://github.com/wolfi-dev/os/blob/main/netcat-openbsd.yaml
+    - jq                      # https://github.com/wolfi-dev/os/blob/main/jq.yaml
 
 # The smoke test (scripts/test) compiles smoke/ on the build variant and runs it on the run variant.
 
@@ -49,12 +55,12 @@ x-build: &build
 
 services:
   run:
-    image: ${REGISTRY:-local/base-images}/java:25.0.5.1-r2
+    image: ${REGISTRY:-local/base-images}/java:25.0.5.1-r3
     build:
       <<: *build
       target: run
   build:
-    image: ${REGISTRY:-local/base-images}/java:25.0.5.1-r2-build
+    image: ${REGISTRY:-local/base-images}/java:25.0.5.1-r3-build
     build:
       <<: *build
       target: build

@@ -16,6 +16,10 @@ ghcr.io/firestartr-pro/base-images/php:8                   # floating: newest PH
 | **run** | none, or `-run` | PHP and php-fpm (FastCGI on port 9000): no shell, no Composer; command `php-fpm` |
 | **build** | `-build` | the same PHP and extensions plus Composer, git and a shell (busybox); `CMD ["/bin/sh"]`; still nonroot, still no `apk` |
 
+The build variant also carries debugging tools (`curl`, `drill` for DNS, `nc`, `jq`), so it
+can be attached to a running pod as an ephemeral debug container:
+see [Debugging in production](../../../docs/prod-debugging.md).
+
 | | |
 |---|---|
 | Runtime | PHP 8.5.13 (`/usr/bin/php`, `/usr/bin/php-fpm`), CA bundle, tzdata |

@@ -26,6 +26,10 @@ metadataTest:
 
 fileExistenceTests:
   # A shell, the toolchain and the linker for build steps, but still no OS package manager.
+  - { name: "curl (debugging)", path: /usr/bin/curl, shouldExist: true }
+  - { name: "drill (debugging)", path: /usr/bin/drill, shouldExist: true }
+  - { name: "nc (debugging)", path: /usr/bin/nc, shouldExist: true }
+  - { name: "jq (debugging)", path: /usr/bin/jq, shouldExist: true }
   - { name: "/bin/sh", path: /bin/sh, shouldExist: true }
   - { name: "busybox", path: /bin/busybox, shouldExist: true }
   - { name: "rustc", path: /usr/bin/rustc, shouldExist: true }
@@ -59,3 +63,7 @@ commandTests:
     command: /bin/sh
     args: ["-c", "id -u && cd /app && cargo new --quiet --bin x && cd x && cargo build --quiet --release --offline && ./target/release/x"]
     expectedOutput: ["(?m)^65532$", "(?m)^Hello, world!$"]
+  - name: "debugging tools run without capabilities"
+    command: /bin/sh
+    args: ["-c", "curl --version >/dev/null && drill -v >/dev/null && nc -h 2>&1 | grep -q netcat && echo {} | jq -e . >/dev/null && echo ok"]
+    expectedOutput: ["(?m)^ok$"]
