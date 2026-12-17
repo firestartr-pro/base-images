@@ -11,6 +11,8 @@ export REPO_ROOT
 RELEASE_REGISTRY="${RELEASE_REGISTRY:-ghcr.io/firestartr-pro/base-images}"
 SNAPSHOT_REGISTRY="${SNAPSHOT_REGISTRY:-ghcr.io/firestartr-pro/base-images-snapshots}"
 LOCAL_REGISTRY="${LOCAL_REGISTRY:-local/base-images}"
+# This repository on GitHub, for the links written in CHANGELOG.md and README.md.
+REPO_URL="${REPO_URL:-https://github.com/firestartr-pro/base-images}"
 
 # Pinned tool versions. Every tool runs as a container (or a checksummed binary),
 # so a laptop and CI run exactly the same thing.
@@ -119,19 +121,29 @@ ref_exists() {
   die "cannot check $1 in the registry: $out"
 }
 
-# A pinned package line inside the apk add block: indentation, name=version, trailing backslash.
-# Quotes are excluded so LABEL/ENV continuation lines never match.
-PIN_LINE_RE='^([[:space:]]+)([a-z0-9][A-Za-z0-9._+-]*=[^[:space:]"'"'"'\\]+)[[:space:]]*\\$'
+# A pinned package line: indentation, name=version, trailing backslash. Names may start with an
+# uppercase letter (Wolfi's PQC-* packages), so a line only counts inside an apk add package list
+# (APK_PIN_AWK): ENV continuation lines such as "LANG=C.UTF-8 \" look the same.
+PIN_LINE_RE='^([[:space:]]+)([A-Za-z0-9][A-Za-z0-9._+-]*=[^[:space:]"'"'"'\\]+)[[:space:]]*\\$'
+
+# awk rules that set pin=1 on the lines of an apk add package list: the run of name=version lines
+# right after an "apk add ... \" line. Put them first in an awk program, then test pin.
+APK_PIN_AWK='
+  { pin = 0 }
+  inlist && /^[[:space:]]+[A-Za-z0-9][A-Za-z0-9._+-]*=[^[:space:]"\\]+[[:space:]]*\\$/ { pin = 1 }
+  inlist && !pin { inlist = 0 }
+  /apk add .*\\$/ { inlist = 1 }
+'
 
 # The pinned "name=version" list from a Dockerfile's apk add blocks, one per line, sorted.
 # With stage names, only the pins inside those stages (FROM ... AS <stage>): the run variant is
 # the rootfs stage, the build variant adds the rootfs-build stage.
 dockerfile_pins() { # dockerfile [stage...]
   local file="$1"; shift
-  awk -v stages=" $* " '
+  awk -v stages=" $* " "$APK_PIN_AWK"'
     /^FROM / { stage = ($(NF-1) == "AS") ? $NF : "" }
-    stages == "  " || index(stages, " " stage " ") > 0
-  ' "$file" | sed -nE "s/$PIN_LINE_RE/\\2/p" | sort
+    pin && (stages == "  " || index(stages, " " stage " ") > 0)
+  ' "$file" | sed -nE "s/$PIN_LINE_RE/\\2/p" | LC_ALL=C sort
 }
 
 # Stages of a variant's root filesystem, for dockerfile_pins.
