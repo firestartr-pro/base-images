@@ -167,7 +167,7 @@ fi
 
 # One diff over both stages (the release notes of wolfi-update are built from it).
 echo "--- current"; echo "+++ resolved"
-diff <(printf '%s\n%s\n' "$CUR_RUN" "$CUR_BUILD" | grep . | sort) <(printf '%s\n%s\n' "$LOCK_RUN" "$LOCK_BUILD" | grep . | sort) |
+diff <(printf '%s\n%s\n' "$CUR_RUN" "$CUR_BUILD" | grep . | LC_ALL=C sort) <(printf '%s\n%s\n' "$LOCK_RUN" "$LOCK_BUILD" | grep . | LC_ALL=C sort) |
   grep -E '^[<>]' | sed 's/^</-/; s/^>/+/' || true
 [ "$BASE" = "$NEW_BASE" ] || echo "wolfi-base: $BASE -> $NEW_BASE"
 
@@ -176,15 +176,15 @@ if $CHECK; then
 fi
 
 # Rewrite: in each stage, drop the old pin lines and put the new ones where the first one was.
-INDENT="$(sed -nE "s/$PIN_LINE_RE/\\1/p" "$DOCKERFILE" | head -1)"
+INDENT="$(awk "$APK_PIN_AWK"' pin { print; exit }' "$DOCKERFILE" | sed -nE "s/$PIN_LINE_RE/\\1/p")"
 [ -n "$INDENT" ] || die "no pinned package lines found in $DIR/Dockerfile"
 TMP="$(mktemp)"; RUNFILE="$(mktemp)"; BUILDFILE="$(mktemp)"
 echo "$LOCK_RUN" >"$RUNFILE"
 printf '%s' "$LOCK_BUILD" | grep . >"$BUILDFILE" || true
-awk -v runfile="$RUNFILE" -v buildfile="$BUILDFILE" -v indent="$INDENT" -v base="$NEW_BASE" '
+awk -v runfile="$RUNFILE" -v buildfile="$BUILDFILE" -v indent="$INDENT" -v base="$NEW_BASE" "$APK_PIN_AWK"'
   /^FROM cgr\.dev\/chainguard\/wolfi-base[^ ]* AS rootfs$/ { print "FROM " base " AS rootfs"; stage = "rootfs"; next }
   /^FROM / { stage = ($(NF-1) == "AS") ? $NF : "" }
-  /^[[:space:]]+[a-z0-9][A-Za-z0-9._+-]*=[^[:space:]"\\]+[[:space:]]*\\$/ {
+  pin {
     f = (stage == "rootfs") ? runfile : (stage == "rootfs-build") ? buildfile : ""
     if (f != "" && !(stage in done)) { while ((getline l < f) > 0) print indent l " \\"; done[stage] = 1 }
     next
