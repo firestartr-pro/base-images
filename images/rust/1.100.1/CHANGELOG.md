@@ -1,6 +1,11 @@
 # Changelog: rust 1.100.1
 
-One entry per released revision, newest first. Written by the release workflow from the pull request description.
+One entry per released revision, newest first. Written by pr-verify from the pull request description.
+
+## 1.100.1-r2 ([#26](https://github.com/firestartr-pro/base-images/pull/26)) · [release](https://github.com/firestartr-pro/base-images/releases/tag/rust%401.100.1-r2)
+
+- The build variant includes debugging tools, so it can be attached to a running pod as an ephemeral debug container: `curl`, `drill` (DNS), `nc` (netcat-openbsd) and `jq`. See [Debugging in production](https://github.com/firestartr-pro/base-images/blob/main/docs/prod-debugging.md).
+- The run variant is unchanged apart from the current Wolfi builds of its packages.
 
 ## 1.100.1-r1 — 2026-12-09 ([#12](https://github.com/firestartr-pro/base-images/pull/12)) · `d5092c4`
 
