@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Write the docs a PR carries besides its image changes, from its description:
+# - <dir>/CHANGELOG.md of every image folder the PR changes: the base branch's entries plus this
+#   PR's entry for <version>-r<revision> (the description's "## Release notes"). It's rebuilt from
+#   the base every time, so editing the description rewrites the entry instead of adding one;
+# - the images table of README.md: one row per image line, from the image folders.
+# Prints the files it changed, one per line; nothing when they were already up to date.
+#
+#   scripts/pr-docs <base-ref> --pr N --body-file FILE
+#     e.g. scripts/pr-docs origin/main --pr 42 --body-file <(gh pr view 42 --json body --jq .body)
+# pr-verify runs it on every push and description edit, and commits what changed to the PR branch.
+# For a PR from a fork it can't push there: a maintainer runs this and pushes the result.
+# shellcheck source=lib.sh
+source "$(dirname "$0")/lib.sh"
+
+[ $# -eq 5 ] && [ "$2" = "--pr" ] && [ "$4" = "--body-file" ] || die "usage: $0 <base-ref> --pr N --body-file FILE"
+BASE_REF="$1" PR="$3"
+BODY="$(cd "$(dirname "$5")" && pwd)/$(basename "$5")"
+cd "$REPO_ROOT" || exit 1
+git diff --quiet HEAD -- README.md ':(glob)images/**/CHANGELOG.md' ||
+  die "README.md or a CHANGELOG.md has uncommitted changes"
+
+# What the PR changed, against where it branched off (not the base's newest commit).
+base="$(git merge-base "$BASE_REF" HEAD)"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+python3 scripts/release-tool.py notes --body-file "$BODY" >"$tmp/notes.md"
+
+files=()
+for dir in $(bash scripts/contexts "$base" HEAD | jq -r '.[]'); do
+  tag="$(image_info "$dir" | jq -r '"\(.name)@\(.tag)"')"
+  base_file=()
+  git show "$base:$dir/CHANGELOG.md" >"$tmp/base.md" 2>/dev/null && base_file=(--base-file "$tmp/base.md")
+  python3 scripts/release-tool.py changelog --dir "$dir" --tag "$tag" --notes-file "$tmp/notes.md" \
+    --pr "$PR" --repo-url "$REPO_URL" ${base_file[@]+"${base_file[@]}"} >/dev/null
+  files+=("$dir/CHANGELOG.md")
+done
+
+for dir in $(all_image_dirs); do image_info "$dir"; done | jq -s . >"$tmp/images.json"
+python3 scripts/release-tool.py readme-table --images "$tmp/images.json" --registry "$RELEASE_REGISTRY" \
+  --repo-url "$REPO_URL" >/dev/null
+files+=(README.md)
+
+for f in "${files[@]}"; do
+  [ -z "$(git status --porcelain -- "$f")" ] || echo "$f"
+done
