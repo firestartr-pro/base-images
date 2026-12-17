@@ -2,7 +2,6 @@
 # FEATURE_NAME: base_images_repo
 # FEATURE_VERSION: feat/base_images_repo
 # FEATURE_URL: https://github.com/prefapp/features/tree/feat/base_images_repo/packages/base_images_repo
-# FEATURE_GIT_SHA: "e66479c4bcc5f979c673d2fe124ebda3e0af3815"
 
 # Releases the images changed by a squash-merge to main (or the folders given by hand).
 #
@@ -10,14 +9,14 @@
 #   release  per image: immutability check (exit 17), build once, test every variant (run, build) and
 #            platform, promote to the release registry, move floating tags, GitHub Release
 #            <image>@<version>-r<rev> with SBOMs
-#   docs     CHANGELOG entries + README images table: one signed commit on main by the org's state
-#            GitHub App, verified by pr_verify before main moves to it (scripts/docs-commit)
+# The CHANGELOG entries and the README table are already in the merged PR (pr-verify writes them), so
+# this workflow never commits to main.
 name: release
 
 on:
   push:
     branches: [main]
-    # CHANGELOG/README-only changes (like the docs commit this workflow adds) release nothing.
+    # CHANGELOG/README-only changes release nothing.
     paths: ["images/**", "!images/**/*.md"]
   workflow_dispatch:
     inputs:
@@ -167,7 +166,7 @@ jobs:
           rel="$(cat out/release.json)"
           tag="$(jq -r .release_tag <<<"$rel")"
           # This image's notes: the run's, or "First release." when no PR gave notes and the
-          # image version was never released. The docs job writes the CHANGELOG from this file.
+          # image version was never released.
           python3 scripts/release-tool.py image-notes --tag "$tag" --releases meta/releases.json \
             --notes-file meta/notes.md --pr "$(cat meta/pr.txt)" > out/notes.md
           python3 scripts/release-tool.py release-body --tag "$tag" --notes-file out/notes.md \
@@ -189,92 +188,9 @@ jobs:
           name="$(jq -r .name out/release.json)"
           bash scripts/ghcr-delete-tags "${GITHUB_REPOSITORY_OWNER}" "base-images-snapshots/$name" "-rc-${GITHUB_SHA:0:7}$"
           bash scripts/ghcr-prune-untagged "${GITHUB_REPOSITORY_OWNER}" "base-images-snapshots/$name"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-${{ strategy.job-index }}
-          path: |
-            out/release.json
-            out/notes.md
-
-  docs:
-    needs: [plan, release]
-    if: always() && needs.plan.result == 'success' && needs.plan.outputs.dirs != '[]'
-    runs-on: ubuntu-24.04
-    # The state app may push to main without review, so keep its key in this environment and
-    # allow only main to use it (.github/BASE_IMAGES_REPO_README.md, "Setup").
-    environment: release
-    permissions:
-      contents: read
-      packages: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: artifacts
-      - name: CHANGELOG entries and README table
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-        run: |
-          shopt -s nullglob
-          files=() tags=()
-          for f in artifacts/release-*/release.json; do
-            dir="$(jq -r .dir "$f")"; tag="$(jq -r .release_tag "$f")"
-            python3 scripts/release-tool.py changelog --dir "$dir" --tag "$tag" --notes-file "$(dirname "$f")/notes.md" \
-              --date "$(date -u +%Y-%m-%d)" --pr "$(cat artifacts/meta/pr.txt)" --sha "$GITHUB_SHA" \
-              --repo-url "https://github.com/$REPO"
-            files+=("$dir/CHANGELOG.md"); tags+=("$tag")
-          done
-          [ ${#tags[@]} -gt 0 ] || { echo "No image was released; nothing to document."; exit 0; }
-          gh api --paginate "repos/$REPO/releases?per_page=100" | jq -s 'add // []' > releases.json
-          python3 scripts/release-tool.py readme-table --releases releases.json --registry "$RELEASE_REGISTRY" \
-            --repo-url "https://github.com/$REPO" --org "$GITHUB_REPOSITORY_OWNER"
-          files+=(README.md)
-          git diff --stat
-          printf '%s\n' "${files[@]}" > files.txt
-          # No skip-CI marker: pr-verify must run on the docs commit, and main requires it.
-          printf 'docs(release): %s\n\nCHANGELOG entries and README images table for %s.\n' \
-            "${tags[*]}" "${tags[*]}" > message.txt
-      - name: The state GitHub App is configured
-        if: hashFiles('files.txt') != ''
-        env:
-          CLIENT_ID: ${{ vars.FS_STATE_CLIENT_ID }}
-          HAS_KEY: ${{ secrets.FS_STATE_PEM_FILE != '' }}
-        run: |
-          if [ -z "$CLIENT_ID" ] || [ "$HAS_KEY" != "true" ]; then
-            echo "::error::Committing the CHANGELOG and README (the images are already released) needs the org's Firestartr state GitHub App: set the FS_STATE_CLIENT_ID variable and the FS_STATE_PEM_FILE secret (see .github/BASE_IMAGES_REPO_README.md, \"Setup\")."
-            exit 1
-          fi
-      - name: Token of the org's state GitHub App
-        id: app
-        if: hashFiles('files.txt') != ''
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
-        with:
-          client-id: ${{ vars.FS_STATE_CLIENT_ID }}
-          private-key: ${{ secrets.FS_STATE_PEM_FILE }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write
-          permission-checks: read
-      - name: Docs commit on main (signed, verified by pr_verify)
-        if: hashFiles('files.txt') != ''
-        env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-          REPO: ${{ github.repository }}
-        run: |
-          mapfile -t files < files.txt
-          url="$(bash scripts/docs-commit "$REPO" "$(cat message.txt)" "${files[@]}")"
-          echo "Docs: $url" >> "$GITHUB_STEP_SUMMARY"
 
   result:
-    needs: [plan, release, docs]
+    needs: [plan, release]
     if: always()
     runs-on: ubuntu-24.04
     steps:
