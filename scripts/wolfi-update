@@ -5,13 +5,14 @@
 # - Wolfi has a newer upstream version of the runtime -> new folder <version>/ at r0
 # - otherwise, any pinned package or the wolfi-base digest changed -> same folder, revision + 1
 # Each update goes to its own branch wolfi/<image>-<version>-r<rev> and PR (skipped if that
-# branch already exists). The PR description carries the release notes.
+# branch already exists). The PR description carries the release notes; pr-verify writes the
+# CHANGELOG entry from it.
 #
 #   scripts/wolfi-update [--dry-run|--local]
 #     --dry-run  only print what would change
 #     --local    create the branches and commits locally, but don't push or open PRs
-# Needs GH_TOKEN allowed to push branches and open PRs: a GitHub App's token (the workflow uses the
-# org's state app), not GITHUB_TOKEN, or pr-verify would not run on them.
+# Needs GH_TOKEN allowed to push branches, open PRs and start workflows. With GITHUB_TOKEN (the
+# workflow) the push and the PR start no workflow, so this starts pr-verify on each PR itself.
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
 
@@ -25,6 +26,7 @@ esac
 cd "$REPO_ROOT" || exit 1
 if ! git diff --quiet || ! git diff --cached --quiet; then die "working tree not clean"; fi
 BASE_BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+FAILED=()
 
 # Newest folder per (image, runtime package).
 LINES="$(for d in $(all_image_dirs); do
@@ -55,13 +57,19 @@ package_changes() {
 }
 
 open_pr() { # branch title notes-file
-  local branch="$1" title="$2" notes="$3"
+  local branch="$1" title="$2" notes="$3" force=() url
   if ! $LOCAL && git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
-    log "branch $branch already exists; skipping"
-    # Drop this update's changes: the next update's `git add -A images` would commit them too.
-    git checkout -q -- images
-    git clean -fdq -- images
-    return
+    # A branch with a PR (open, merged or closed) is handled: skip it. One without any PR is left
+    # by a run whose `gh pr create` failed: push this run's update over it and open the PR.
+    if [ "$(gh pr list --head "$branch" --state all --json number --jq length)" != "0" ]; then
+      log "branch $branch already exists; skipping"
+      # Drop this update's changes: the next update's `git add -A images` would commit them too.
+      git checkout -q -- images
+      git clean -fdq -- images
+      return
+    fi
+    warn "branch $branch exists without a PR (an earlier run could not open it); replacing it"
+    force=(--force)
   fi
   git checkout -q -b "$branch"
   git add -A images
@@ -71,9 +79,20 @@ open_pr() { # branch title notes-file
     git checkout -q "$BASE_BRANCH"
     return
   fi
-  git push -q origin "$branch"
+  git push -q ${force[@]+"${force[@]}"} origin "$branch"
   gh label create wolfi-update --color 0E8A16 --description "Opened by the weekly Wolfi update" >/dev/null 2>&1 || true
-  gh pr create --base "$BASE_BRANCH" --head "$branch" --title "$title" --body-file "$notes" --label wolfi-update
+  # A failure here leaves the branch without a PR: the next run replaces it (above). The other
+  # updates still go ahead, and the run fails at the end.
+  if url="$(gh pr create --base "$BASE_BRANCH" --head "$branch" --title "$title" --body-file "$notes" --label wolfi-update)"; then
+    echo "$url"
+    gh workflow run pr-verify.yml --ref "$branch" -f pr="${url##*/}" || {
+      warn "could not start pr-verify on $url: run it by hand (Actions → pr-verify → Run workflow, pr ${url##*/})"
+      FAILED+=("$branch: pr-verify not started")
+    }
+  else
+    warn "could not open the PR of $branch; the next run retries it"
+    FAILED+=("$branch: PR not opened")
+  fi
   git checkout -q "$BASE_BRANCH"
 }
 
@@ -98,7 +117,8 @@ for dir in $LINES; do
       OLD="${pair%%|*}" NEW="${pair#*|}" perl -pi -e 's/\Q$ENV{OLD}\E/$ENV{NEW}/g' \
         "$new/compose.yaml" "$new"/container-structure-test*.yaml "$new/README.md"
     done
-    printf '# Changelog: %s %s\n\nOne entry per released revision, newest first. Written by the release workflow from the pull request description.\n' \
+    # The copied entries belong to the old version; pr-verify writes this one's first entry.
+    printf '# Changelog: %s %s\n\nOne entry per released revision, newest first. Written by pr-verify from the pull request description.\n' \
       "$name" "$newest" >"$new/CHANGELOG.md"
     bash scripts/wolfi-lock "$new" --update-base >/dev/null
     rt_pin="$(dockerfile_pins "$new/Dockerfile" | grep "^$runtime=")"
@@ -142,3 +162,8 @@ $changes
 EOF
   open_pr "wolfi/$name-$version-r$next" "$name $version-r$next: rebuild on updated Wolfi packages" "$notes"
 done
+
+if [ ${#FAILED[@]} -gt 0 ]; then
+  printf '%s\n' "${FAILED[@]}" >&2
+  die "${#FAILED[@]} update(s) not completed"
+fi

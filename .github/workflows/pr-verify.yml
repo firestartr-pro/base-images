@@ -4,9 +4,13 @@
 # FEATURE_URL: https://github.com/prefapp/features/tree/feat/base_images_repo/packages/base_images_repo
 
 # Verifies every PR. The final job, pr_verify, is the required status check on main.
-# Also runs on pushes to docs/release-* branches: the release workflow verifies its docs commit there
-# before fast-forwarding main to it (scripts/docs-commit). Those runs have no PR, so no comment.
 #
+#   docs     CHANGELOG entries of the changed images and the README images table, from the PR
+#            description (scripts/pr-docs). When they're out of date it commits them to the PR
+#            branch. That commit only changes Markdown, which never changes an image, so this run
+#            goes on verifying the images and pr_verify reports its result on that commit too.
+#            A PR from a fork gets no commit (its token is read-only): pr_verify fails until a
+#            maintainer pushes them.
 #   plan     which image folders changed, and whether their revision is already released
 #   lint     hadolint + shellcheck on the whole repo (annotations)
 #   build    multi-arch snapshot of each changed image, every variant ->
@@ -14,32 +18,109 @@
 #   test     structure, pins, dockle, trivy, read-only smoke test, per image, variant and platform
 #   comment  one PR comment (replaced on every push): what will be released, snapshot pulls,
 #            check results and the release-notes preview from the PR description
+#   pr_verify  the result. Also reported as a commit status (same name) where the check run doesn't
+#            count for the PR: on the docs commit, which gets no run of its own (GitHub doesn't run
+#            workflows on commits made with GITHUB_TOKEN until someone approves them), and on the
+#            commit of a workflow_dispatch run, whose check runs PRs ignore.
 name: pr-verify
 
 on:
   pull_request:
+    # edited: the description carries the release notes, so editing it rewrites the CHANGELOG entry.
     types: [opened, synchronize, reopened, edited, ready_for_review]
-  push:
-    branches: ["docs/release-*"]
+  # Started by wolfi-update after opening a PR: a PR opened with GITHUB_TOKEN runs no workflow until
+  # someone approves it, workflow_dispatch runs at once. Runs on the PR branch.
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Number of the PR whose branch this run verifies"
+        type: string
+        required: true
 
 permissions:
   contents: read
 
-# A PR's new push cancels its previous run. On docs/release-* branches each commit gets its own
-# group: scripts/docs-commit pushes twice (create the branch, then commit) and waits for the
-# second run, which must not cancel or be cancelled by the first.
+# A PR's new push or description edit cancels its previous run.
 concurrency:
-  group: pr-verify-${{ github.event.pull_request.number || github.sha }}
+  group: pr-verify-${{ github.event.pull_request.number || inputs.pr }}
   cancel-in-progress: true
 
 env:
   RELEASE_REGISTRY: ghcr.io/firestartr-pro/base-images
   SNAPSHOT_REGISTRY: ghcr.io/firestartr-pro/base-images-snapshots
-  PR_NUMBER: ${{ github.event.pull_request.number || 0 }}
+  PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
   HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
+  # docs, lint and pr_verify start the run; each one skips a closed PR: 'edited' fires on merged and
+  # closed PRs too, and their branch may be gone.
+  docs:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.state == 'open'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write   # the docs commit on the PR branch (not for forks: their token is read-only)
+      pull-requests: read
+    outputs:
+      base_ref: ${{ steps.docs.outputs.base_ref }}
+      stale: ${{ steps.docs.outputs.stale }}
+      docs_sha: ${{ steps.commit.outputs.docs_sha }}
+      superseded: ${{ steps.commit.outputs.superseded }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # zizmor: ignore[artipacked] -- scripts/pr-docs diffs against the base branch, which git fetches with this token in a private repository.
+        with:
+          fetch-depth: 0
+          ref: ${{ env.HEAD_SHA }}
+      - name: CHANGELOG entries and README table from the PR description
+        id: docs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_REF: ${{ github.head_ref || github.ref_name }}
+        run: |
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo "::error::pr must be a PR number, got '$PR_NUMBER'"; exit 1; }
+          # The description as it is now (an 'edited' event re-runs this to rewrite the entry).
+          pr="$RUNNER_TEMP/pr.json"
+          gh api "repos/$REPO/pulls/$PR_NUMBER" > "$pr"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] &&
+             [ "$(jq -r '"\(.state):\(.head.repo.full_name):\(.head.ref)"' "$pr")" != "open:$REPO:$HEAD_REF" ]; then
+            echo "::error::PR #$PR_NUMBER is not the open PR of branch $HEAD_REF"
+            exit 1
+          fi
+          jq -r '.body // ""' "$pr" > "$RUNNER_TEMP/body.md"
+          BASE_REF="$(jq -r .base.ref "$pr")"
+          echo "base_ref=$BASE_REF" >> "$GITHUB_OUTPUT"
+          git fetch -q origin "$BASE_REF"
+          REPO_URL="https://github.com/$REPO" bash scripts/pr-docs "origin/$BASE_REF" --pr "$PR_NUMBER" \
+            --body-file "$RUNNER_TEMP/body.md" > "$RUNNER_TEMP/files.txt"
+          if [ -s "$RUNNER_TEMP/files.txt" ]; then
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+            git diff
+          else
+            echo "CHANGELOG entries and README table are up to date."
+          fi
+      - name: Put them on the PR branch
+        id: commit
+        # Not for forks (read-only token). Also when they're up to date here: the branch may already
+        # have docs commits of an earlier, cancelled run (scripts/pr-docs-commit).
+        if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_REF: ${{ github.head_ref || github.ref_name }}
+        run: |
+          mapfile -t files < "$RUNNER_TEMP/files.txt"
+          sha="$(bash scripts/pr-docs-commit "$REPO" "$HEAD_REF" "$PR_NUMBER" "$HEAD_SHA" ${files[@]+"${files[@]}"})"
+          if [ -z "$sha" ]; then
+            echo "superseded=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$HEAD_REF has a newer push; its run takes over."
+          elif [ "$sha" != "$HEAD_SHA" ]; then
+            echo "docs_sha=$sha" >> "$GITHUB_OUTPUT"
+            echo "::notice::Docs are on $HEAD_REF at ${sha:0:7} (git pull before your next push); pr_verify reports this run's result there too."
+          fi
+
   plan:
+    needs: docs
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -62,10 +143,12 @@ jobs:
       - name: Plan
         id: plan
         env:
-          BASE_REF: ${{ github.event.pull_request.base.ref || 'main' }}
+          BASE_REF: ${{ needs.docs.outputs.base_ref }}
         run: |
           git fetch -q origin "$BASE_REF"
-          plan="$(bash scripts/pr-plan "origin/$BASE_REF" --pr "$PR_NUMBER" --sha "$HEAD_SHA")"
+          # Against where the PR branched off: a run started by workflow_dispatch checks out the
+          # branch, not its merge with the base, and the base may have moved on since.
+          plan="$(bash scripts/pr-plan "$(git merge-base "origin/$BASE_REF" HEAD)" --pr "$PR_NUMBER" --sha "$HEAD_SHA")"
           echo "$plan" | jq .
           echo "$plan" > plan.json
           {
@@ -81,6 +164,7 @@ jobs:
           path: plan.json
 
   lint:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.state == 'open'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -165,7 +249,7 @@ jobs:
 
   comment:
     needs: [plan, lint, build, test]
-    if: always() && needs.plan.result == 'success' && github.event_name == 'pull_request'
+    if: always() && needs.plan.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -202,16 +286,26 @@ jobs:
           cat comment.md >> "$GITHUB_STEP_SUMMARY"
 
   pr_verify:
-    needs: [plan, lint, build, test, comment]
-    if: always()
+    needs: [docs, plan, lint, build, test, comment]
+    # Not when cancelled: a newer run of the same PR (a push, a description edit, the docs commit)
+    # cancels this one, and a failure here would mark a commit that is no longer the PR's head.
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.event.pull_request.state == 'open') }}
     runs-on: ubuntu-24.04
+    permissions:
+      statuses: write   # the commit status pr_verify (see the header)
     steps:
       - name: Result
+        id: result
         env:
           RESULTS: ${{ toJSON(needs) }}
           BLOCKED: ${{ needs.plan.outputs.blocked }}
+          DOCS: ${{ needs.docs.result }}
+          STALE: ${{ needs.docs.outputs.stale }}
+          DOCS_SHA: ${{ needs.docs.outputs.docs_sha }}
+          SUPERSEDED: ${{ needs.docs.outputs.superseded }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          [ "$DOCS" = "success" ] || { echo "::error::The docs job failed."; exit 1; }
           if [ "$BLOCKED" = "true" ]; then
             echo "::error::A changed image's revision is already released. Bump the revision in its compose.yaml."
             exit 1
@@ -219,3 +313,29 @@ jobs:
           if echo "$RESULTS" | jq -e 'to_entries | any(.value.result == "failure" or .value.result == "cancelled")' >/dev/null; then
             exit 1
           fi
+          if [ "$STALE" = "true" ] && [ -z "$DOCS_SHA" ] && [ "$SUPERSEDED" != "true" ]; then
+            echo "::error::The CHANGELOG entries or the README table don't match the PR description, and this PR comes from a fork, where pr-verify can't commit. A maintainer runs scripts/pr-docs on the branch and pushes the result (see .github/BASE_IMAGES_REPO_README.md)."
+            exit 1
+          fi
+      - name: Report the result as a commit status where the check run doesn't count
+        if: ${{ !cancelled() && (needs.docs.outputs.docs_sha != '' || github.event_name == 'workflow_dispatch') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OUTCOME: ${{ steps.result.outcome }}
+          DOCS_SHA: ${{ needs.docs.outputs.docs_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          state=failure; [ "$OUTCOME" = "success" ] && state=success
+          shas=()
+          [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && shas+=("$HEAD_SHA")
+          [ -n "$DOCS_SHA" ] && shas+=("$DOCS_SHA")
+          for sha in "${shas[@]}"; do
+            if [ "$sha" = "$DOCS_SHA" ]; then
+              description="Images verified on ${HEAD_SHA:0:7}; this commit only adds their docs"
+            else
+              description="Verified by a workflow_dispatch run"
+            fi
+            gh api -X POST "repos/$REPO/statuses/$sha" -f state="$state" -f context=pr_verify \
+              -f target_url="$RUN_URL" -f description="$description" --jq '"\(.context) \(.state) on \(.url | split("/") | last | .[0:7])"'
+          done
