@@ -156,7 +156,7 @@ fi
 CID="$(docker create --platform "$PLATFORM" "$IMAGE" /x)"
 docker cp "$CID:/lib/apk/db/installed" "$WORK/installed" >/dev/null
 docker rm "$CID" >/dev/null
-awk '/^P:/{p=substr($0,3)} /^V:/{print p "=" substr($0,3)}' "$WORK/installed" | sort >"$WORK/installed.pins"
+awk '/^P:/{p=substr($0,3)} /^V:/{print p "=" substr($0,3)}' "$WORK/installed" | LC_ALL=C sort >"$WORK/installed.pins"
 # shellcheck disable=SC2046 # the stage names are words
 dockerfile_pins "$DOCKERFILE" $(variant_stages "$VARIANT") >"$WORK/dockerfile.pins"
 if diff -u "$WORK/dockerfile.pins" "$WORK/installed.pins" >"$WORK/pins.diff"; then
