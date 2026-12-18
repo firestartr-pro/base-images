@@ -44,12 +44,29 @@ updates:
 ```
 
 Our packages are public, so Dependabot needs no registry credentials. When we publish a newer
-release, it opens a PR that moves the tag and the digest together. Your PR checks build it, and
-merging deploys the new base like any other change.
+release, it opens one PR per image that moves every `FROM` of it (build and runtime stages) to the
+new release, tag and digest together. Your PR checks build it, and merging deploys the new base
+like any other change. With an exact tag:
 
-_Pending test: how Dependabot handles our `<version>-r<revision>` and `-build` tags (an exact tag
-one release behind), and a floating tag with a stale digest. This section will show the PRs it
-opens._
+```diff
+-FROM ghcr.io/firestartr-pro/base-images/python:3.15.2-r0-build@sha256:4e468c50… AS build
++FROM ghcr.io/firestartr-pro/base-images/python:3.15.3-r0-build@sha256:98cc421b… AS build
+-FROM ghcr.io/firestartr-pro/base-images/python:3.15.2-r0@sha256:e7ef59be…
++FROM ghcr.io/firestartr-pro/base-images/python:3.15.3-r0@sha256:ed2a5246…
+```
+
+titled *Bump firestartr-pro/base-images/python from 3.15.2-r0 to 3.15.3-r0*. With a floating tag
+only the digests change, and the title names digests (*from `9ee3c3c` to `7c9e31a`*), not
+releases.
+
+Notes:
+- **When it checks:** on its schedule (`daily` above), when `dependabot.yml` changes, or on
+  demand (*Insights → Dependency graph → Dependabot → Check for updates*). Merging a Dockerfile
+  change doesn't trigger a check.
+- **`cooldown`** (waiting some days after a release) can't apply to these images: GHCR gives
+  Dependabot no publication date, so it warns and proposes the release right away.
+- **Your CI must read the image from the `FROM`**, not from `ARG`s, if it needs it, e.g. to run
+  tests on the build image: `sed -nE 's/^FROM ([^ ]+) AS build$/\1/p' Dockerfile`.
 
 ## B. A template, floating
 
@@ -65,9 +82,9 @@ build isn't reproducible: rebuilding the same commit later may give a newer base
 | exact release | `26.15.0-r1` | a new tag and digest |
 | floating, minor line | `26.15` | the same tag, a new digest (revisions and patches of that line) |
 
-With option A, both work, pinned by digest: the build is reproducible either way. With an exact
-tag, the Dependabot PR shows which release you move to. With a floating tag, only the digest
-changes.
+With option A, both work, pinned by digest: the build is reproducible either way. Prefer the
+exact tag: its Dependabot PR says which release you move to (`3.15.2-r0` → `3.15.3-r0`), while
+with a floating tag it only names two digests.
 
 ## Finding a digest
 
@@ -94,5 +111,13 @@ A Dockerfile pinned by digest keeps building exactly what it was tested with, un
 
 ## How this was tested
 
-_Pending._ The `ARG` form was tested first, in two services that consume these images: Dependabot
-ran and found no image at all, because it doesn't resolve `${...}` in `FROM`.
+On two services that consume these images (2026-12-18), with the `dependabot.yml` above:
+
+1. **`FROM`s built from `ARG`s** (`FROM ${BASE_REGISTRY}/python:${PYTHON_TAG}@${PYTHON_DIGEST}`):
+   Dependabot ran and found no image at all. Its run never queried the registry.
+2. **`FROM`s written out, exact tag one release behind** (`python:3.15.2-r0` and `-r0-build`): one
+   PR moving both to `3.15.3-r0`, tag and digest. Our `-r<revision>` and `-build` tags are
+   understood.
+3. **`FROM`s written out, floating tag with a stale digest** (`node:26.15` and `26.15-build`,
+   pinned to `26.15.0-r0` while the tag pointed to `26.15.0-r1`): one PR updating both digests to
+   those of `26.15.0-r1`.

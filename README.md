@@ -283,8 +283,7 @@ debugging for Node and Python, and what doesn't work on hardened nodes and why.
 ## Keeping your images up to date
 
 - **Your own Dockerfile (option A):** write each `FROM` out with tag and digest, and add Dependabot
-  (`package-ecosystem: docker`). It opens a PR for each new release. Dependabot can't read `ARG`s
-  in `FROM` lines.
+  (`package-ecosystem: docker`). It opens a PR for each new release.
 - **A template (option B):** keep its floating tag (`BASE_TAG=3.15`) and build with `--pull`:
   every build takes the newest release of the line. Nothing updates a pinned template.
 
