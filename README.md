@@ -185,13 +185,13 @@ the release's digest, so Dependabot can keep it up to date
 
 ```dockerfile
 # Build stage: shell and pip available
-FROM ghcr.io/firestartr-pro/base-images/python:3.15.3-r0-build@sha256:<digest> AS build
+FROM ghcr.io/firestartr-pro/base-images/python:3.15.3-r0-build@sha256:98cc421bd322c7fefa7ad4f47a1129346fe85d8e486c69b068306c0b8d583e44 AS build
 COPY requirements.txt ./
 RUN python3 -m venv /app/.venv \
   && /app/.venv/bin/pip install --no-cache-dir -r requirements.txt
 
 # Runtime: distroless, nonroot, no shell
-FROM ghcr.io/firestartr-pro/base-images/python:3.15.3-r0@sha256:<digest>
+FROM ghcr.io/firestartr-pro/base-images/python:3.15.3-r0@sha256:ed2a5246669af5ce5bb4150bb4764b4152ecfd4f5235888fcd9a6114ee00f49c
 COPY --from=build /app/.venv /app/.venv
 COPY . .
 ENTRYPOINT ["/app/.venv/bin/python3"]
