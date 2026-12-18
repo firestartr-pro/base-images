@@ -26,7 +26,7 @@ base-images/
 │   ├── container-structure-test*.yaml  # structure tests, run variant and build variant
 │   ├── smoke-test.* | smoke/       # read-only, no-capabilities smoke test
 │   ├── README.md                   # what the image is and how to use it
-│   └── CHANGELOG.md                # written by the release workflow, don't edit
+│   └── CHANGELOG.md                # written by pr-verify from the PR description, don't edit
 ├── templates/                      # Dockerfile templates per language (templates/README.md)
 ├── examples/arcade/                # end-to-end example app on every image family
 ├── docs/                           # guides (debugging in production, ...)
@@ -47,7 +47,8 @@ base-images/
   feature installs them and overwrites them on every upgrade, so a change made only in this
   repository is reverted. Open an issue describing the change: maintainers carry it into the
   feature.
-- **`CHANGELOG.md` files and the images table in `README.md`:** the release workflow writes them.
+- **`CHANGELOG.md` files and the images table in `README.md`:** pr-verify writes them in your pull
+  request, from its description (see below).
 
 Read [`.github/BASE_IMAGES_REPO_README.md`](.github/BASE_IMAGES_REPO_README.md) §4 before changing
 an image: the run variant's hardening rules (no shell, no package manager, nonroot, read-only
@@ -69,6 +70,8 @@ rootfs, every package pinned) are checked by CI.
 4. **Write the release notes** in the pull request description, under a `## Release notes`
    heading. They become the CHANGELOG entry and the GitHub Release text of **every** image the
    pull request releases. Open one pull request per image when the notes differ.
+   pr-verify writes the CHANGELOG entries and the README images table into your branch, as a commit
+   by `github-actions`, on every push and every description edit: `git pull` before you push again.
 5. **Open the pull request.** CI verifies it (see below), and its comment previews the release
    notes and lists snapshot images you can pull and try.
 6. **Squash-merge** once it's approved and green: squash is the only merge method enabled.
@@ -128,15 +131,18 @@ get a `# zizmor: ignore[<audit>] -- <why>` comment inside the flagged step or tr
 A fork's pull request gets a read-only token. The `build` job (which pushes snapshots to this
 repository's registry) and the `comment` job can't run for it, so they fail. Linting and planning
 still run. A maintainer pushes the change to a branch in this repository to run the full
-verification before it's merged.
+verification before it's merged. pr-verify can't commit the CHANGELOG entries to a fork's branch
+either: the maintainer runs `scripts/pr-docs origin/main --pr <N> --body-file <(gh pr view <N> --json body --jq .body)`
+and pushes the result.
 
 ## Releases
 
 On squash-merge to `main`, the `release` workflow, for each changed image folder:
 - publishes `<image>:<version>-r<revision>` (and `-build`);
 - moves the floating tags (`<version>`, `<minor>`, `<major>`) that it is the newest of;
-- creates a GitHub Release with the notes and SBOMs;
-- commits the CHANGELOG entry and the README images table.
+- creates a GitHub Release with the notes and SBOMs.
+
+Nothing is committed to `main`: the CHANGELOG entry and the README table came with the pull request.
 
 Releases run one at a time, in merge order: merging several pull requests in a row is fine.
 
