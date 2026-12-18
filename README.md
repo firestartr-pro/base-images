@@ -179,19 +179,19 @@ Every language image has a matching template:
 
 #### A. Your own Dockerfile
 
-Build on the `-build` tag, run on the plain tag of the same release:
+Build on the `-build` tag, run on the plain tag of the same release. Write each `FROM` out, with
+the release's digest, so Dependabot can keep it up to date
+([Keeping your images up to date](#keeping-your-images-up-to-date)):
 
 ```dockerfile
-ARG BASE_TAG=3.15.2-r0
-
 # Build stage: shell and pip available
-FROM ghcr.io/firestartr-pro/base-images/python:${BASE_TAG}-build AS build
+FROM ghcr.io/firestartr-pro/base-images/python:3.15.3-r0-build@sha256:98cc421bd322c7fefa7ad4f47a1129346fe85d8e486c69b068306c0b8d583e44 AS build
 COPY requirements.txt ./
 RUN python3 -m venv /app/.venv \
   && /app/.venv/bin/pip install --no-cache-dir -r requirements.txt
 
 # Runtime: distroless, nonroot, no shell
-FROM ghcr.io/firestartr-pro/base-images/python:${BASE_TAG}
+FROM ghcr.io/firestartr-pro/base-images/python:3.15.3-r0@sha256:ed2a5246669af5ce5bb4150bb4764b4152ecfd4f5235888fcd9a6114ee00f49c
 COPY --from=build /app/.venv /app/.venv
 COPY . .
 ENTRYPOINT ["/app/.venv/bin/python3"]
@@ -251,7 +251,7 @@ integration test of the newest images and templates.
 
 | Tag (run / build) | Moves? | Use it when |
 |---|---|---|
-| `3.15.2-r0` / `3.15.2-r0-build` | never | you want reproducible builds and bump explicitly (e.g. with Renovate) |
+| `3.15.2-r0` / `3.15.2-r0-build` | never | you want reproducible builds and bump explicitly (with Dependabot: [Keeping your images up to date](#keeping-your-images-up-to-date)) |
 | `3.15.2` / `3.15.2-build` | to the newest revision of that patch | you want rebuild fixes without version changes |
 | `3.15` / `3.15-build` | to the newest patch of that minor | you want security fixes automatically |
 | `3` / `3-build` | to the newest release of that major | rarely: minor upgrades can break things |
@@ -279,6 +279,17 @@ It sees the app's processes, its files (under `/proc/1/root`) and its network. I
 the language runtime, `curl`, `drill`, `nc` and `jq`. The details are in
 **[docs/prod-debugging.md](docs/prod-debugging.md)**: what you can inspect, matching the uid, live
 debugging for Node and Python, and what doesn't work on hardened nodes and why.
+
+## Keeping your images up to date
+
+- **Your own Dockerfile (option A):** write each `FROM` out with tag and digest, and add Dependabot
+  (`package-ecosystem: docker`). It opens a PR for each new release.
+- **A template (option B):** keep its floating tag (`BASE_TAG=3.15`) and build with `--pull`:
+  every build takes the newest release of the line. Nothing updates a pinned template.
+
+The details are in **[docs/updating-base-images.md](docs/updating-base-images.md)**: the
+Dependabot configuration to copy, exact or floating tag, where to find each digest, and why the
+digest matters.
 
 ## How releases work
 
