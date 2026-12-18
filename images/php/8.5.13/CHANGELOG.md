@@ -1,6 +1,11 @@
 # Changelog: php 8.5.13
 
-One entry per released revision, newest first. Written by the release workflow from the pull request description.
+One entry per released revision, newest first. Written by pr-verify from the pull request description.
+
+## 8.5.13-r3 ([#26](https://github.com/firestartr-pro/base-images/pull/26)) · [release](https://github.com/firestartr-pro/base-images/releases/tag/php%408.5.13-r3)
+
+- The build variant includes debugging tools, so it can be attached to a running pod as an ephemeral debug container: `curl`, `drill` (DNS), `nc` (netcat-openbsd) and `jq`. See [Debugging in production](https://github.com/firestartr-pro/base-images/blob/main/docs/prod-debugging.md).
+- The run variant is unchanged apart from the current Wolfi builds of its packages.
 
 ## 8.5.13-r2 — 2026-12-14 ([#24](https://github.com/firestartr-pro/base-images/pull/24)) · `1118218`
 

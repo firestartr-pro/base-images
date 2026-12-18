@@ -2,7 +2,6 @@
 # FEATURE_NAME: base_images_repo
 # FEATURE_VERSION: feat/base_images_repo
 # FEATURE_URL: https://github.com/prefapp/features/tree/feat/base_images_repo/packages/base_images_repo
-# FEATURE_GIT_SHA: "e66479c4bcc5f979c673d2fe124ebda3e0af3815"
 
 # Follows Wolfi's rolling updates: opens a PR per image line when Wolfi has a newer upstream
 # version (new folder at r0) or updated packages (revision bump). The PRs then go through
@@ -24,35 +23,19 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-24.04
-    # The state app's key belongs in this environment, restricted to main (see release.yml).
-    environment: release
+    # GITHUB_TOKEN, no app: its pushes and PRs start no workflow, so scripts/wolfi-update starts
+    # pr-verify on each PR itself (workflow_dispatch). Opening PRs needs "Allow GitHub Actions to
+    # create and approve pull requests" (.github/BASE_IMAGES_REPO_README.md, "Setup").
+    permissions:
+      contents: write        # push the update branches
+      pull-requests: write   # open the PRs
+      issues: write          # create the wolfi-update label
+      actions: write         # start pr-verify on each PR
     steps:
-      - name: The state GitHub App is configured
-        env:
-          CLIENT_ID: ${{ vars.FS_STATE_CLIENT_ID }}
-          HAS_KEY: ${{ secrets.FS_STATE_PEM_FILE != '' }}
-        run: |
-          if [ -z "$CLIENT_ID" ] || [ "$HAS_KEY" != "true" ]; then
-            echo "::error::Opening update PRs needs the org's Firestartr state GitHub App: set the FS_STATE_CLIENT_ID variable and the FS_STATE_PEM_FILE secret (see .github/BASE_IMAGES_REPO_README.md, \"Setup\")."
-            exit 1
-          fi
-      - name: Token of the org's state GitHub App
-        id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
-        with:
-          client-id: ${{ vars.FS_STATE_CLIENT_ID }}
-          private-key: ${{ secrets.FS_STATE_PEM_FILE }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write
-          permission-pull-requests: write
-          permission-issues: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # zizmor: ignore[artipacked] -- scripts/wolfi-update pushes the update branches with this token.
-        with:
-          # The app's token, not GITHUB_TOKEN, so the pushed branches and PRs trigger pr-verify.
-          token: ${{ steps.app.outputs.token }}
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - name: Open update PRs
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
         run: bash scripts/wolfi-update

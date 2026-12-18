@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Put the docs that scripts/pr-docs just wrote (in the working tree) on the PR branch, for pr-verify.
+# The run verifies <verified-sha>, and the branch may have moved on since. If it only got docs
+# commits of this PR (from an earlier run that a newer one cancelled), they change nothing but
+# Markdown, so this run's verification holds for them too:
+#   - the branch already has these docs: print its head, nothing to commit;
+#   - otherwise commit the files that differ on top of it (signed by GitHub): print the new commit.
+# Print nothing if the branch got any other commit: that push's own run takes over.
+#
+#   GH_TOKEN=... scripts/pr-docs-commit <owner/repo> <branch> <pr> <verified-sha> [<file>...]
+#     <file>: the files scripts/pr-docs changed
+# shellcheck source=lib.sh
+source "$(dirname "$0")/lib.sh"
+
+[ $# -ge 4 ] || die "usage: $0 <owner/repo> <branch> <pr> <verified-sha> [<file>...]"
+REPO="$1" BRANCH="$2" PR="$3" VERIFIED="$4"; shift 4
+SUBJECT="docs: CHANGELOG and README for #$PR"
+MESSAGE="$(printf '%s\n\nWritten by pr-verify from the pull request description.' "$SUBJECT")"
+cd "$REPO_ROOT" || exit 1
+
+for attempt in 1 2 3; do
+  head="$(gh api "repos/$REPO/git/ref/heads/$BRANCH" --jq .object.sha)"
+  if [ "$head" != "$VERIFIED" ]; then
+    others="$(gh api "repos/$REPO/compare/$VERIFIED...$head" | jq -r --arg s "$SUBJECT" '
+      if .status != "ahead" then "diverged" else
+        [.commits[] | select((.commit.message | split("\n")[0]) != $s or .author.login != "github-actions[bot]")]
+        | length | tostring end')"
+    if [ "$others" != "0" ]; then
+      log "$BRANCH has commits after ${VERIFIED:0:7} other than docs commits; their run takes over"
+      exit 0
+    fi
+    git fetch -q origin "$head"
+  fi
+  changed=()
+  while read -r f; do
+    [ -n "$f" ] || continue
+    if ! git cat-file -e "$head:$f" 2>/dev/null || ! git show "$head:$f" | cmp -s - "$f"; then
+      changed+=("$f")
+    fi
+  done < <({ printf '%s\n' "$@"; git diff --name-only "$head" -- README.md ':(glob)images/**/CHANGELOG.md'; } | sort -u)
+  if [ ${#changed[@]} -eq 0 ]; then
+    echo "$head"
+    exit 0
+  fi
+  set +e
+  url="$(EXPECTED_HEAD="$head" bash "$(dirname "$0")/commit-signed" "$REPO" "$BRANCH" "$MESSAGE" "${changed[@]}")"
+  rc=$?
+  set -e
+  case "$rc" in
+    0) echo "${url##*/}"; exit 0 ;;
+    3) warn "$BRANCH moved; looking again ($attempt)" ;;
+    *) exit "$rc" ;;
+  esac
+done
+die "$BRANCH kept moving"

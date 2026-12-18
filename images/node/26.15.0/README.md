@@ -16,6 +16,10 @@ ghcr.io/firestartr-pro/base-images/node:26                   # floating: newest 
 | **run** | none, or `-run` | the runtime below: no shell, no npm, entrypoint `node` |
 | **build** | `-build` | the same pinned Node plus a shell (busybox), npm, node-gyp and yarn 1 (classic); no entrypoint, `CMD ["/bin/sh"]`, no `NODE_ENV`; still nonroot, still no `apk` |
 
+The build variant also carries debugging tools (`curl`, `drill` for DNS, `nc`, `jq`), so it
+can be attached to a running pod as an ephemeral debug container:
+see [Debugging in production](../../../docs/prod-debugging.md).
+
 | | |
 |---|---|
 | Runtime | Node.js 26.15.0 (`/usr/bin/node`), OpenSSL, full ICU, tzdata |

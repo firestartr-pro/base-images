@@ -54,6 +54,12 @@ x-wolfi:
   build-packages:
     - busybox                 # https://github.com/wolfi-dev/os/blob/main/busybox.yaml
     - composer                # https://github.com/wolfi-dev/os/blob/main/composer.yaml
+    # Debugging tools, to use this image as an ephemeral debug container next to the run
+    # variant in production (docs/prod-debugging.md). They work without capabilities.
+    - curl                    # https://github.com/wolfi-dev/os/blob/main/curl.yaml
+    - drill                   # DNS queries (like dig): https://github.com/wolfi-dev/os/blob/main/ldns.yaml
+    - netcat-openbsd          # nc: https://github.com/wolfi-dev/os/blob/main/netcat-openbsd.yaml
+    - jq                      # https://github.com/wolfi-dev/os/blob/main/jq.yaml
 
 # The smoke test (scripts/test) runs smoke/ on the run variant: a PHP script that starts php-fpm
 # and sends it a FastCGI request.
@@ -73,12 +79,12 @@ x-build: &build
 
 services:
   run:
-    image: ${REGISTRY:-local/base-images}/php:8.5.13-r2
+    image: ${REGISTRY:-local/base-images}/php:8.5.13-r3
     build:
       <<: *build
       target: run
   build:
-    image: ${REGISTRY:-local/base-images}/php:8.5.13-r2-build
+    image: ${REGISTRY:-local/base-images}/php:8.5.13-r3-build
     build:
       <<: *build
       target: build

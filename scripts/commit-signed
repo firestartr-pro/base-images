@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Commit local changes of the given files to an existing branch through GitHub's GraphQL
 # createCommitOnBranch: GitHub signs the commit, so it satisfies "require signed commits".
-# Retries when the branch moved meanwhile. Used by scripts/docs-commit.
+# Used by scripts/pr-docs-commit (pr-verify) to commit a PR's CHANGELOG entries and README table.
 #
-#   GH_TOKEN=... scripts/commit-signed <owner/repo> <branch> "<message>" <file>...
+#   GH_TOKEN=... [EXPECTED_HEAD=<sha>] scripts/commit-signed <owner/repo> <branch> "<message>" <file>...
+# With EXPECTED_HEAD, commits only on top of that commit and exits 3 if the branch moved (the files
+# were computed from it). Without it, retries on top of the branch's new head when it moved.
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
 
@@ -18,7 +20,7 @@ headline="$(head -1 <<<"$MESSAGE")"
 body="$(tail -n +3 <<<"$MESSAGE")"
 
 for attempt in 1 2 3; do
-  head="$(gh api "repos/$REPO/git/ref/heads/$BRANCH" --jq .object.sha)"
+  head="${EXPECTED_HEAD:-$(gh api "repos/$REPO/git/ref/heads/$BRANCH" --jq .object.sha)}"
   input="$(jq -n --arg repo "$REPO" --arg branch "$BRANCH" --arg head "$head" \
     --arg headline "$headline" --arg body "$body" --argjson additions "$additions" '{
       branch: {repositoryNameWithOwner: $repo, branchName: $branch},
@@ -33,6 +35,10 @@ for attempt in 1 2 3; do
   if out="$(gh api graphql --input - <<<"$request" 2>&1)"; then
     jq -r '.data.createCommitOnBranch.commit.url' <<<"$out"
     exit 0
+  fi
+  if grep -qi 'expected branch to point to' <<<"$out" && [ -n "${EXPECTED_HEAD:-}" ]; then
+    warn "$BRANCH is no longer at ${EXPECTED_HEAD:0:7}; nothing committed"
+    exit 3
   fi
   if grep -qi 'expected branch to point to' <<<"$out" && [ "$attempt" -lt 3 ]; then
     warn "$BRANCH moved; retrying ($attempt)"
