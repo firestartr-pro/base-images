@@ -41,6 +41,10 @@ updates:
     directory: /
     schedule:
       interval: daily
+    # Dependabot waits 3 days after a release by default, but it can't for these images: GHCR gives
+    # it no publication date. 0 says so explicitly, which avoids a warning on every PR.
+    cooldown:
+      default-days: 0
 ```
 
 Our packages are public, so Dependabot needs no registry credentials. When we publish a newer
@@ -63,8 +67,10 @@ Notes:
 - **When it checks:** on its schedule (`daily` above), when `dependabot.yml` changes, or on
   demand (*Insights → Dependency graph → Dependabot → Check for updates*). Merging a Dockerfile
   change doesn't trigger a check.
-- **`cooldown`** (waiting some days after a release) can't apply to these images: GHCR gives
-  Dependabot no publication date, so it warns and proposes the release right away.
+- **`cooldown`** (waiting some days after a release; 3 by default) can't apply to these images.
+  Dependabot only takes publication dates from Docker Hub (`tag_last_pushed`), never from GHCR or
+  from the image itself (`created`, OCI annotations). Without `default-days: 0` it proposes the
+  release right away anyway, with a "Cooldown could not be applied" warning on the PR.
 - **Your CI must read the image from the `FROM`**, not from `ARG`s, if it needs it, e.g. to run
   tests on the build image: `sed -nE 's/^FROM ([^ ]+) AS build$/\1/p' Dockerfile`.
 
