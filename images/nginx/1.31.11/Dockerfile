@@ -9,21 +9,25 @@
 # The package pins in this RUN (every package, dependencies included) are generated: don't edit them
 # by hand. scripts/wolfi-lock rewrites them from x-wolfi.packages in compose.yaml, and the weekly
 # wolfi-update workflow runs it and opens a PR when Wolfi has newer builds.
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:bfabb3bc945076de490603cd5bd0592c5cc1ae32b5f98450816754a08bd0ab3b AS rootfs
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS rootfs
 ARG NONROOT_ID=65532
 RUN mkdir -p /rootfs/etc/apk \
   && cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
   && apk add --no-cache --no-scripts --root=/rootfs --initdb \
+    PQC-MLDSA=1-r0 \
+    PQC-MLKEM=1-r0 \
+    PQC-RFC-10024=1-r0 \
+    PQC-SLHDSA=1-r0 \
     ca-certificates-bundle=20261118-r0 \
-    glibc-2.44-locale-posix=2.44-r35 \
-    glibc-2.44=2.44-r35 \
-    ld-linux-2.44=2.44-r35 \
+    glibc-2.44-locale-posix=2.44-r38 \
+    glibc-2.44=2.44-r38 \
+    ld-linux-2.44=2.44-r38 \
     libbrotlicommon1=1.2.1-r4 \
     libbrotlidec1=1.2.1-r4 \
     libbrotlienc1=1.2.1-r4 \
-    libcrypt1-2.44=2.44-r35 \
+    libcrypt1-2.44=2.44-r38 \
     libgcc=16.2.0-r5 \
-    libpcre2-8-0=10.49-r4 \
+    libpcre2-8-0=10.50-r0 \
     libxcrypt=4.5.2-r8 \
     nginx-mainline-config=1.31.11-r0 \
     nginx-mainline-fastcgi-params=1.31.11-r0 \
@@ -31,9 +35,9 @@ RUN mkdir -p /rootfs/etc/apk \
     nginx-mainline-scgi-params=1.31.11-r0 \
     nginx-mainline-uwsgi-params=1.31.11-r0 \
     nginx-mainline=1.31.11-r0 \
-    openssl-4.0-libcrypto=4.0.4-r4 \
-    openssl-4.0-libssl=4.0.4-r4 \
-    openssl-provider-legacy-allowed=4.1.1-r0 \
+    openssl-4.0-libcrypto=4.0.4-r6 \
+    openssl-4.0-libssl=4.0.4-r6 \
+    openssl-provider-legacy-allowed=4.1.1-r1 \
     tzdata=2026f-r1 \
     wolfi-baselayout=20230201-r31 \
     wolfi-openssl-cbom=1-r0 \
