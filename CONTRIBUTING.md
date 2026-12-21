@@ -60,12 +60,12 @@ rootfs, every package pinned) are checked by CI.
    [pull requests from forks](#pull-requests-from-forks)).
 2. **Change an image:** edit its folder, then **bump the revision** in `compose.yaml`
    (`image: ...:3.15.3-r1` → `-r2`). Releases are immutable: the pull request fails if that tag
-   already exists. After changing packages, run `scripts/wolfi-lock <folder>` to re-pin them.
+   already exists. After changing packages, run `bash scripts/wolfi-lock <folder>` to re-pin them.
 3. **New upstream patch version:** the weekly `wolfi-update` workflow opens these pull requests
    for you. By hand, copy the folder to the new version (`images/python/3.15.4/`) and set the
    revision to `r0`. Then update the version in `compose.yaml`, both
    `container-structure-test*.yaml` (including the regex-escaped form, `3\\.15\\.4`) and
-   `README.md`, and run `scripts/wolfi-lock <new folder> --update-base`. Keep smoke tests
+   `README.md`, and run `bash scripts/wolfi-lock <new folder> --update-base`. Keep smoke tests
    version-agnostic: `wolfi-update` doesn't edit them.
 4. **Write the release notes** in the pull request description, under a `## Release notes`
    heading. They become the CHANGELOG entry and the GitHub Release text of **every** image the
@@ -79,11 +79,14 @@ rootfs, every package pinned) are checked by CI.
 
 ## Testing locally
 
-Everything CI does runs locally with the same scripts.
+Everything CI does runs locally with the same scripts. Run them with `bash`: Firestartr installs
+them without the executable bit.
 
 ### Prerequisites
 
-- Docker with buildx (Docker Desktop, or Docker Engine on Linux)
+- Docker with buildx and the Compose plugin. On Linux with Docker Engine, also register emulation
+  for the other architecture, which `wolfi-lock` runs:
+  `docker run --privileged --rm tonistiigi/binfmt --install all`. Docker Desktop includes both.
 - `jq` and `python3`
 - Every other tool (hadolint, shellcheck, actionlint, zizmor, container-structure-test, Dockle,
   Trivy) runs as a pinned container or a checksum-verified binary
@@ -91,12 +94,12 @@ Everything CI does runs locally with the same scripts.
 ### Build, test and lint
 
 ```bash
-scripts/build images/python/3.15.3        # build both variants (native platform, loaded into Docker)
-scripts/test  images/python/3.15.3        # run variant: structure, pins, dockle, trivy, smoke
-scripts/test  images/python/3.15.3 --variant build
-scripts/lint  images/python/3.15.3        # one folder: hadolint + shellcheck
-scripts/lint  --all                       # everything, plus actionlint and zizmor on the workflows
-scripts/wolfi-lock images/python/3.15.3   # re-resolve Wolfi pins (--check to only compare)
+bash scripts/build images/python/3.15.3        # build both variants (native platform, loaded into Docker)
+bash scripts/test  images/python/3.15.3        # run variant: structure, pins, dockle, trivy, smoke
+bash scripts/test  images/python/3.15.3 --variant build
+bash scripts/lint  images/python/3.15.3        # one folder: hadolint + shellcheck
+bash scripts/lint  --all                       # everything, plus actionlint and zizmor on the workflows
+bash scripts/wolfi-lock images/python/3.15.3   # re-resolve Wolfi pins (--check to only compare)
 ```
 
 Uncommitted changes are fine locally: the image's revision label gets a `-dirty` suffix. CI
@@ -107,7 +110,7 @@ refuses to push an image built from uncommitted changes.
 ```bash
 docker run -d -p 5001:5000 registry:2
 RELEASE_REGISTRY=localhost:5001/base-images SNAPSHOT_REGISTRY=localhost:5001/base-images-snapshots \
-  scripts/release images/python/3.15.3 --out /tmp/release
+  bash scripts/release images/python/3.15.3 --out /tmp/release
 ```
 
 ## What CI does on a pull request
@@ -132,7 +135,7 @@ A fork's pull request gets a read-only token. The `build` job (which pushes snap
 repository's registry) and the `comment` job can't run for it, so they fail. Linting and planning
 still run. A maintainer pushes the change to a branch in this repository to run the full
 verification before it's merged. pr-verify can't commit the CHANGELOG entries to a fork's branch
-either: the maintainer runs `scripts/pr-docs origin/main --pr <N> --body-file <(gh pr view <N> --json body --jq .body)`
+either: the maintainer runs `bash scripts/pr-docs origin/main --pr <N> --body-file <(gh pr view <N> --json body --jq .body)`
 and pushes the result.
 
 ## Releases
@@ -150,7 +153,7 @@ Releases run one at a time, in merge order: merging several pull requests in a r
 
 - **"is already released: bump the revision"**: the folder's `<version>-r<revision>` exists.
   Increase the revision in `compose.yaml`.
-- **An unpinned package or a stale pin**: run `scripts/wolfi-lock <folder>` and commit the
+- **An unpinned package or a stale pin**: run `bash scripts/wolfi-lock <folder>` and commit the
   updated `Dockerfile`.
 - **`wolfi-lock` refuses a build package**: adding it would change a runtime pin, and both
   variants must carry exactly the same runtime. Find a package that doesn't pull a different
