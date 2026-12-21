@@ -218,8 +218,9 @@ services:
       context: https://github.com/firestartr-pro/base-images.git#main:templates/python
       additional_contexts:
         source: .                  # your source: the folder with your code
+      pull: true                   # check for a newer base image on every build
       args:
-        BASE_TAG: 3.15.2-r0
+        BASE_TAG: "3.15"           # floating: every build takes the newest 3.15 release
     command: ["-m", "myapp"]
 ```
 
@@ -231,7 +232,7 @@ docker compose build              # or: docker compose up --build
   reach you when you bump it.
 - **Private copy of this repository?** Add a `GIT_AUTH_TOKEN` build secret (or `ssh: [default]` with
   an SSH URL) to the same service: [templates README](templates/README.md#if-this-repository-is-private).
-- **Without Compose:** `docker buildx build --build-context source=. --build-arg BASE_TAG=3.15.2-r0 "<the same git URL>"`.
+- **Without Compose:** `docker buildx build --pull --build-context source=. --build-arg BASE_TAG=3.15 "<the same git URL>"`.
 - **Need to tweak it?** Copy the template into your repository and you're back to option A,
   starting from a Dockerfile that already works.
 
@@ -284,8 +285,9 @@ debugging for Node and Python, and what doesn't work on hardened nodes and why.
 
 - **Your own Dockerfile (option A):** write each `FROM` out with tag and digest, and add Dependabot
   (`package-ecosystem: docker`). It opens a PR for each new release.
-- **A template (option B):** keep its floating tag (`BASE_TAG=3.15`) and build with `--pull`:
-  every build takes the newest release of the line. Nothing updates a pinned template.
+- **A template (option B):** keep a floating `BASE_TAG` (`3.15`, the template's default and the
+  example above) and build with `--pull`: every build takes the newest release of the line. An
+  exact tag such as `3.15.2-r0` never updates, `--pull` or not.
 
 The details are in **[docs/updating-base-images.md](docs/updating-base-images.md)**: the
 Dependabot configuration to copy, exact or floating tag, where to find each digest, and why the
