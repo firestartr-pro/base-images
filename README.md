@@ -94,7 +94,7 @@ registry and in [Releases](../../releases).
 <tr>
 <td><b>node 26.15</b></td>
 <td><a href="https://github.com/orgs/firestartr-pro/packages/container/package/base-images%2Fnode"><code>ghcr.io/firestartr-pro/base-images/node:26.15</code></a><br>build: <a href="https://github.com/orgs/firestartr-pro/packages/container/package/base-images%2Fnode"><code>ghcr.io/firestartr-pro/base-images/node:26.15-build</code></a></td>
-<td><a href="https://github.com/firestartr-pro/base-images/tree/main/images/node/26.15.0"><code>images/node/26.15.0</code></a>: <a href="https://github.com/firestartr-pro/base-images/blob/main/images/node/26.15.0/CHANGELOG.md">CHANGELOG</a> (pinned tags), <a href="https://github.com/firestartr-pro/base-images/blob/main/images/node/26.15.0/README.md">README</a></td>
+<td><a href="https://github.com/firestartr-pro/base-images/tree/main/images/node/26.15.1"><code>images/node/26.15.1</code></a>: <a href="https://github.com/firestartr-pro/base-images/blob/main/images/node/26.15.1/CHANGELOG.md">CHANGELOG</a> (pinned tags), <a href="https://github.com/firestartr-pro/base-images/blob/main/images/node/26.15.1/README.md">README</a></td>
 </tr>
 <tr>
 <td><b>node 26.14</b></td>
