@@ -1,0 +1,81 @@
+# container-structure-test: https://github.com/GoogleContainerTools/container-structure-test
+# Run it with scripts/test (same as CI): `scripts/test images/php/8.5.14`.
+schemaVersion: "2.0.0"
+
+metadataTest:
+  user: "65532:65532"
+  workdir: /app
+  entrypoint: []
+  cmd: ["/usr/bin/php-fpm"]
+  exposedPorts: ["9000"]
+  envVars:
+    - key: SSL_CERT_FILE
+      value: /etc/ssl/certs/ca-certificates.crt
+  # Every OCI label must be present and non-empty.
+  labels:
+    - { key: org.opencontainers.image.vendor, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.authors, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.licenses, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.title, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.description, value: ".+", isRegex: true }
+    - { key: org.opencontainers.image.source, value: "^https://github\\.com/.+", isRegex: true }
+    - { key: org.opencontainers.image.revision, value: "^[0-9a-f]{40}(-dirty)?$", isRegex: true }
+    - { key: org.opencontainers.image.ref.name, value: "^php:8\\.5\\.14-r[0-9]+$", isRegex: true }
+    - { key: org.opencontainers.image.version, value: "^8\\.5\\.14-r[0-9]+$", isRegex: true }
+    - { key: org.opencontainers.image.created, value: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T", isRegex: true }
+    - { key: org.opencontainers.image.documentation, value: "^https://github\\.com/.+/README\\.md$", isRegex: true }
+
+fileExistenceTests:
+  # Hardening: no shell, no busybox, no package manager, no Composer.
+  - { name: "no /bin/sh", path: /bin/sh, shouldExist: false }
+  - { name: "no /bin/ash", path: /bin/ash, shouldExist: false }
+  - { name: "no /bin/bash", path: /bin/bash, shouldExist: false }
+  - { name: "no busybox", path: /bin/busybox, shouldExist: false }
+  - { name: "no apk", path: /sbin/apk, shouldExist: false }
+  - { name: "no apk (usr)", path: /usr/bin/apk, shouldExist: false }
+  - { name: "no composer", path: /usr/bin/composer, shouldExist: false }
+  # What scanners and PHP need.
+  - { name: "php-fpm", path: /usr/bin/php-fpm, shouldExist: true }
+  - { name: "apk database kept for scanners", path: /lib/apk/db/installed, shouldExist: true }
+  - { name: "os-release", path: /etc/os-release, shouldExist: true }
+  - { name: "CA bundle", path: /etc/ssl/certs/ca-certificates.crt, shouldExist: true }
+  - { name: "timezone data", path: /usr/share/zoneinfo/Europe/Madrid, shouldExist: true }
+  - { name: "/tmp is sticky and world-writable", path: /tmp, shouldExist: true, permissions: "dtrwxrwxrwx" }
+  - { name: "/app owned by nonroot", path: /app, shouldExist: true, uid: 65532, gid: 65532 }
+
+fileContentTests:
+  - name: "nonroot user"
+    path: /etc/passwd
+    expectedContents: ["(?m)^nonroot:x:65532:65532:"]
+  - name: "nonroot group"
+    path: /etc/group
+    expectedContents: ["(?m)^nonroot:x:65532:"]
+  - name: "Wolfi"
+    path: /etc/os-release
+    expectedContents: ["(?m)^ID=wolfi$"]
+  - name: "pool without user/group (php-fpm runs as nonroot)"
+    path: /etc/php/php-fpm.d/www.conf
+    excludedContents: ["(?m)^user =", "(?m)^group ="]
+
+commandTests:
+  - name: "every extension loads (no startup warnings)"
+    command: /usr/bin/php
+    args: ["-m"]
+    expectedOutput: ["(?m)^pdo_mysql$", "(?m)^intl$", "(?m)^Zend OPcache$"]
+    excludedError: ["Warning", "Unable to load"]
+  - name: "PHP version"
+    command: /usr/bin/php
+    args: ["-v"]
+    expectedOutput: ["^PHP 8\\.5\\.14 "]
+  - name: "base image settings"
+    command: /usr/bin/php
+    args: ["-r", "echo ini_get('expose_php') ?: 'off', ' ', ini_get('session.save_path'), ' ', ini_get('display_errors') ?: 'off', PHP_EOL;"]
+    expectedOutput: ["(?m)^off /tmp off$"]
+  - name: "php-fpm configuration is valid"
+    command: /usr/bin/php-fpm
+    args: ["-t"]
+    expectedError: ["test is successful"]
+  - name: "TLS trust store"
+    command: /usr/bin/php
+    args: ["-r", "echo is_readable(openssl_get_cert_locations()['default_cert_file']) ? 'ok' : 'missing', PHP_EOL;"]
+    expectedOutput: ["(?m)^ok$"]
