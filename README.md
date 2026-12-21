@@ -109,7 +109,7 @@ registry and in [Releases](../../releases).
 <tr>
 <td><b>php 8.5</b></td>
 <td><a href="https://github.com/orgs/firestartr-pro/packages/container/package/base-images%2Fphp"><code>ghcr.io/firestartr-pro/base-images/php:8.5</code></a><br>build: <a href="https://github.com/orgs/firestartr-pro/packages/container/package/base-images%2Fphp"><code>ghcr.io/firestartr-pro/base-images/php:8.5-build</code></a></td>
-<td><a href="https://github.com/firestartr-pro/base-images/tree/main/images/php/8.5.13"><code>images/php/8.5.13</code></a>: <a href="https://github.com/firestartr-pro/base-images/blob/main/images/php/8.5.13/CHANGELOG.md">CHANGELOG</a> (pinned tags), <a href="https://github.com/firestartr-pro/base-images/blob/main/images/php/8.5.13/README.md">README</a></td>
+<td><a href="https://github.com/firestartr-pro/base-images/tree/main/images/php/8.5.14"><code>images/php/8.5.14</code></a>: <a href="https://github.com/firestartr-pro/base-images/blob/main/images/php/8.5.14/CHANGELOG.md">CHANGELOG</a> (pinned tags), <a href="https://github.com/firestartr-pro/base-images/blob/main/images/php/8.5.14/README.md">README</a></td>
 </tr>
 <tr>
 <td><b>python 3.15</b></td>
