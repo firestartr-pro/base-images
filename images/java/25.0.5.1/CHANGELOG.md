@@ -2,6 +2,29 @@
 
 One entry per released revision, newest first. Written by pr-verify from the pull request description.
 
+## 25.0.5.1-r4 ([#30](https://github.com/firestartr-pro/base-images/pull/30)) · [release](https://github.com/firestartr-pro/base-images/releases/tag/java%4025.0.5.1-r4)
+
+Rebuild of java 25.0.5.1 on updated Wolfi packages:
+
+- `PQC-MLDSA` 1-r0 (added)
+- `PQC-MLKEM` 1-r0 (added)
+- `PQC-RFC-10024` 1-r0 (added)
+- `PQC-SLHDSA` 1-r0 (added)
+- `glibc-2.44-locale-posix`: 2.44-r35 → 2.44-r38
+- `glibc-2.44`: 2.44-r35 → 2.44-r38
+- `heimdal-libs`: 7.8.0-r56 → 7.9.0-r0
+- `krb5-libs`: 1.22.3-r0 → 1.22.5-r0
+- `ld-linux-2.44`: 2.44-r35 → 2.44-r38
+- `libcrypt1-2.44`: 2.44-r35 → 2.44-r38
+- `libjpeg-turbo`: 3.2.1-r1 → 3.2.2-r0
+- `ncurses-terminfo-base`: 6.6.20261212-r0 → 6.6.20261219-r0
+- `ncurses`: 6.6.20261212-r0 → 6.6.20261219-r0
+- `nghttp3`: 1.19.0-r1 → 1.20.0-r0
+- `ngtcp2`: 1.26.0-r1 → 1.27.0-r0
+- `openssl-4.0-libcrypto`: 4.0.4-r4 → 4.0.4-r6
+- `openssl-4.0-libssl`: 4.0.4-r4 → 4.0.4-r6
+- wolfi-base: `sha256:bfabb3bc9450` → `sha256:08fde33c72c0`
+
 ## 25.0.5.1-r3 ([#26](https://github.com/firestartr-pro/base-images/pull/26)) · [release](https://github.com/firestartr-pro/base-images/releases/tag/java%4025.0.5.1-r3)
 
 - The build variant includes debugging tools, so it can be attached to a running pod as an ephemeral debug container: `curl`, `drill` (DNS), `nc` (netcat-openbsd) and `jq`. See [Debugging in production](https://github.com/firestartr-pro/base-images/blob/main/docs/prod-debugging.md).
