@@ -48,12 +48,12 @@ x-build: &build
 
 services:
   run:
-    image: ${REGISTRY:-local/base-images}/python:3.14.11-r1
+    image: ${REGISTRY:-local/base-images}/python:3.14.11-r2
     build:
       <<: *build
       target: run
   build:
-    image: ${REGISTRY:-local/base-images}/python:3.14.11-r1-build
+    image: ${REGISTRY:-local/base-images}/python:3.14.11-r2-build
     build:
       <<: *build
       target: build
