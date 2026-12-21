@@ -40,7 +40,7 @@ x-build: &build
 
 services:
   run:
-    image: ${REGISTRY:-local/base-images}/kubectl:1.37.4-r0
+    image: ${REGISTRY:-local/base-images}/kubectl:1.37.4-r1
     build:
       <<: *build
       target: run
