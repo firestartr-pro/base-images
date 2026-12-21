@@ -52,12 +52,12 @@ x-build: &build
 
 services:
   run:
-    image: ${REGISTRY:-local/base-images}/go:1.27.5-r1
+    image: ${REGISTRY:-local/base-images}/go:1.27.5-r2
     build:
       <<: *build
       target: run
   build:
-    image: ${REGISTRY:-local/base-images}/go:1.27.5-r1-build
+    image: ${REGISTRY:-local/base-images}/go:1.27.5-r2-build
     build:
       <<: *build
       target: build

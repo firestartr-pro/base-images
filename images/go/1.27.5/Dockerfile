@@ -11,7 +11,7 @@
 # The package pins in this RUN (every package, dependencies included) are generated: don't edit them
 # by hand. scripts/wolfi-lock rewrites them from x-wolfi.packages in compose.yaml, and the weekly
 # wolfi-update workflow runs it and opens a PR when Wolfi has newer builds.
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:bfabb3bc945076de490603cd5bd0592c5cc1ae32b5f98450816754a08bd0ab3b AS rootfs
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS rootfs
 ARG NONROOT_ID=65532
 RUN mkdir -p /rootfs/etc/apk \
   && cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
@@ -32,29 +32,33 @@ RUN mkdir -p /rootfs/etc/apk \
 FROM rootfs AS rootfs-build
 RUN cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
   && apk add --no-cache --no-scripts --root=/rootfs \
+    PQC-MLDSA=1-r0 \
+    PQC-MLKEM=1-r0 \
+    PQC-RFC-10024=1-r0 \
+    PQC-SLHDSA=1-r0 \
     busybox=1.38.0-r4 \
     curl=8.24.0-r0 \
     cyrus-sasl-heimdal-libs=2.1.28-r59 \
     drill=1.9.2-r4 \
     gdbm=1.26-r10 \
     git=2.56.1-r4 \
-    glibc-2.44-iconv-common=2.44-r35 \
-    glibc-2.44-locale-posix=2.44-r35 \
-    glibc-2.44=2.44-r35 \
+    glibc-2.44-iconv-common=2.44-r38 \
+    glibc-2.44-locale-posix=2.44-r38 \
+    glibc-2.44=2.44-r38 \
     go-1.27=1.27.5-r0 \
-    heimdal-libs=7.8.0-r56 \
+    heimdal-libs=7.9.0-r0 \
     jq=1.8.2-r5 \
     keyutils-libs=1.6.3-r42 \
     krb5-conf=1.0-r11 \
-    krb5-libs=1.22.3-r0 \
-    ld-linux-2.44=2.44-r35 \
+    krb5-libs=1.22.5-r0 \
+    ld-linux-2.44=2.44-r38 \
     ldns=1.9.2-r3 \
     libbrotlicommon1=1.2.1-r4 \
     libbrotlidec1=1.2.1-r4 \
     libbrotlienc1=1.2.1-r4 \
     libbsd=0.12.2-r12 \
     libcom_err=1.47.4-r6 \
-    libcrypt1-2.44=2.44-r35 \
+    libcrypt1-2.44=2.44-r38 \
     libcurl-openssl4=8.24.0-r0 \
     libexpat1=2.11.0-r0 \
     libgcc=16.2.0-r5 \
@@ -63,20 +67,20 @@ RUN cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
     libldap-2.7=2.7.2-r2 \
     libmd=1.3.0-r3 \
     libnghttp2-14=1.71.0-r2 \
-    libpcre2-8-0=10.49-r4 \
+    libpcre2-8-0=10.50-r0 \
     libpsl=0.23.3-r5 \
     libunistring=1.5-r1 \
     libverto=0.3.2-r12 \
     libxcrypt=4.5.2-r8 \
     lmdb=0.9.35-r4 \
-    ncurses-terminfo-base=6.6.20261212-r0 \
-    ncurses=6.6.20261212-r0 \
+    ncurses-terminfo-base=6.6.20261219-r0 \
+    ncurses=6.6.20261219-r0 \
     netcat-openbsd=1.239-r1 \
-    nghttp3=1.19.0-r1 \
-    ngtcp2=1.26.0-r1 \
+    nghttp3=1.20.0-r0 \
+    ngtcp2=1.27.0-r0 \
     oniguruma=6.9.10-r8 \
-    openssl-4.0-libcrypto=4.0.4-r4 \
-    openssl-4.0-libssl=4.0.4-r4 \
+    openssl-4.0-libcrypto=4.0.4-r6 \
+    openssl-4.0-libssl=4.0.4-r6 \
     openssl-provider-legacy-allowed=4.1.1-r1 \
     readline=8.3-r4 \
     sqlite-libs=3.55.0-r0 \
