@@ -26,6 +26,7 @@ x-wolfi:
   build-packages:
     - busybox                 # https://github.com/wolfi-dev/os/blob/main/busybox.yaml
     - py3.14-pip              # https://github.com/wolfi-dev/os/blob/main/py3-pip.yaml
+    - git                     # dependencies from git URLs, or to copy into a service that needs it: https://github.com/wolfi-dev/os/blob/main/git.yaml
     # Debugging tools, to use this image as an ephemeral debug container next to the run
     # variant in production (docs/prod-debugging.md). They work without capabilities.
     - curl                    # https://github.com/wolfi-dev/os/blob/main/curl.yaml
@@ -48,12 +49,12 @@ x-build: &build
 
 services:
   run:
-    image: ${REGISTRY:-local/base-images}/python:3.14.11-r2
+    image: ${REGISTRY:-local/base-images}/python:3.14.11-r3
     build:
       <<: *build
       target: run
   build:
-    image: ${REGISTRY:-local/base-images}/python:3.14.11-r2-build
+    image: ${REGISTRY:-local/base-images}/python:3.14.11-r3-build
     build:
       <<: *build
       target: build

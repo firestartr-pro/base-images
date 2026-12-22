@@ -27,6 +27,7 @@ x-wolfi:
     - busybox                 # https://github.com/wolfi-dev/os/blob/main/busybox.yaml
     - npm                     # today provided by npm-12: https://github.com/wolfi-dev/os/blob/main/npm-12.yaml
     - yarn                    # yarn 1 (classic), for projects with a yarn.lock: https://github.com/wolfi-dev/os/blob/main/yarn.yaml
+    - git                     # dependencies from git URLs, or to copy into a service that needs it: https://github.com/wolfi-dev/os/blob/main/git.yaml
     # Debugging tools, to use this image as an ephemeral debug container next to the run
     # variant in production (docs/prod-debugging.md). They work without capabilities.
     - curl                    # https://github.com/wolfi-dev/os/blob/main/curl.yaml
@@ -49,12 +50,12 @@ x-build: &build
 
 services:
   run:
-    image: ${REGISTRY:-local/base-images}/node:26.15.1-r0
+    image: ${REGISTRY:-local/base-images}/node:26.15.1-r1
     build:
       <<: *build
       target: run
   build:
-    image: ${REGISTRY:-local/base-images}/node:26.15.1-r0-build
+    image: ${REGISTRY:-local/base-images}/node:26.15.1-r1-build
     build:
       <<: *build
       target: build
