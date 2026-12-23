@@ -296,6 +296,7 @@ debugging for Node and Python, and what doesn't work on hardened nodes and why.
 
 1. **Change an image**: edit its folder, then **bump the revision** in `compose.yaml`
    (`image: ...:3.15.2-r1`). Releases are immutable: the PR fails if that tag already exists.
+   Changing only its tests or Markdown releases nothing, so it needs no bump.
 2. **New upstream patch**: copy the folder to the new version (`images/python/3.15.3/`), set
    the revision to `r0`, update the version in `compose.yaml`, both `container-structure-test*.yaml`
    and `README.md`, then run `scripts/wolfi-lock images/python/3.15.3 --update-base`.

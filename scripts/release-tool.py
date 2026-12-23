@@ -143,7 +143,11 @@ def cmd_pr_comment(args):
 
     out += ["| Image | Release on merge | Status |", "|---|---|---|"]
     suffixes = {"run": "", "build": "-build"}
+    released = [item for item in plan if item.get("release", True)]
     for item in plan:
+        if item not in released:
+            out.append(f"| [`{item['dir']}`]({args.repo_url}/tree/{args.sha}/{item['dir']}) | nothing | 🧪 only its tests changed |")
+            continue
         if item.get("exists"):
             status = f"⛔ `{item['name']}:{item['tag']}` **is already released**: bump the revision in `{item['dir']}/compose.yaml`"
         elif item.get("new_image"):
@@ -186,11 +190,12 @@ def cmd_pr_comment(args):
     elif args.run_url:
         out += [f"Checks did not produce reports; see the [workflow run]({args.run_url}).", ""]
 
-    out += ["### Release notes preview", "",
-            "Taken from the `## Release notes` section of this PR's description (or the whole description). "
-            "pr-verify writes it to each image's CHANGELOG in this PR, and the GitHub Release will say the same "
-            "when the PR is squash-merged.", ""]
-    for item in plan:
+    if released:
+        out += ["### Release notes preview", "",
+                "Taken from the `## Release notes` section of this PR's description (or the whole description). "
+                "pr-verify writes it to each image's CHANGELOG in this PR, and the GitHub Release will say the same "
+                "when the PR is squash-merged.", ""]
+    for item in released:
         out += [f"<details><summary><code>{item['name']}@{item['tag']}</code></summary>", "",
                 render_changelog_entry(f"{item['name']}@{item['tag']}", notes, args.pr, args.repo_url),
                 "</details>", ""]

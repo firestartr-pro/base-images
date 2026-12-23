@@ -174,7 +174,7 @@ deployment).
   - Tools that read versions from tags (Renovate) treat everything after the first `-` as a
     suffix. For automated updates, use a floating tag pinned by digest (`3.15-build@sha256:...`).
 - **Releases are immutable:** publishing a tag that already exists aborts (exit code `17`)
-  unless explicitly overridden (§7.3). Every change therefore needs a revision bump.
+  unless explicitly overridden (§7.3). Every change to the image therefore needs a revision bump.
 - One folder **per patch version**: a new upstream patch means a new folder (copied from the
   previous one, revision reset to `0`); changes within the same patch bump the revision in place.
 
@@ -202,6 +202,10 @@ For each image folder changed by the PR (`scripts/contexts`). A change that can'
 doesn't count: Markdown (`README.md`, `CHANGELOG.md`), or a `compose.yaml` whose resolved config is
 the same (comments), when it's the folder's only change.
 
+A folder where only the tests changed (`container-structure-test*.yaml`, `smoke-test.*`, `smoke/`) is
+built and tested like the rest, but merging releases nothing: it needs no revision bump and gets no
+CHANGELOG entry.
+
 1. **Docs:** the `CHANGELOG.md` entry of every changed image (`<version>-r<revision>`, from the PR
    description's `## Release notes`) and the README images table (§8), by `scripts/pr-docs`. When
    they're out of date, pr-verify commits them to the PR branch (one commit signed by GitHub, by
@@ -214,7 +218,8 @@ the same (comments), when it's the folder's only change.
    `scripts/pr-docs origin/main --pr <N> --body-file <(gh pr view <N> --json body --jq .body)`.
 2. **Lint:** hadolint on every Dockerfile and template, shellcheck on every shell script, and
    actionlint and zizmor (security) on the workflows. Findings appear as PR annotations.
-3. **Revision check:** if `<version>-r<revision>` already exists in the release registry, fail.
+3. **Revision check:** if the PR releases the image and `<version>-r<revision>` already exists in the
+   release registry, fail.
 4. **Build + push snapshot** of every variant to the snapshot registry as
    `<version>-r<rev>[-build]-pr<N>` and `<version>-r<rev>[-build]-pr<N>-<sha>`.
 5. **Structure tests** per variant and platform: OCI labels, user `65532`, no `/bin/sh`, busybox or
@@ -310,7 +315,8 @@ once) still merge without conflicts.
 ## 10. Contribution rules
 
 - Always squash-merge. The PR description becomes the release notes.
-- Every change to an image folder bumps the revision, or adds a new patch folder.
+- Every change to an image bumps the revision, or adds a new patch folder. Changes to only its tests
+  or Markdown don't.
 - All package versions pinned, all OCI labels set, all PR checks green before merge.
 
 ### 10.1 Protection of `main` (recommended)
