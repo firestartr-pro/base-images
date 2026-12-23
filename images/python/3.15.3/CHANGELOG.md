@@ -2,6 +2,11 @@
 
 One entry per released revision, newest first. Written by pr-verify from the pull request description.
 
+## 3.15.3-r4 ([#39](https://github.com/firestartr-pro/base-images/pull/39)) · [release](https://github.com/firestartr-pro/base-images/releases/tag/python%403.15.3-r4)
+
+- No changes to the image: this revision only improves the test of `git` in the build variant.
+- npm 12 blocks dependencies from git URLs by default. To use them, set `allow-git=root` in an `.npmrc` copied before `npm ci` (node only).
+
 ## 3.15.3-r3 ([#37](https://github.com/firestartr-pro/base-images/pull/37)) · [release](https://github.com/firestartr-pro/base-images/releases/tag/python%403.15.3-r3)
 
 - The build variant includes `git`, for dependencies installed from git URLs.
