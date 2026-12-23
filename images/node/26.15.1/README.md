@@ -67,6 +67,9 @@ CMD ["dist/server.js"]
 - A project with a `yarn.lock` (yarn 1, classic) uses yarn instead: copy `yarn.lock` in place of
   `package-lock.json` and run `yarn install --frozen-lockfile`, then `yarn build`. Newer yarn
   versions (berry) aren't included.
+- Dependencies from git URLs: npm needs `allow-git=root` in an `.npmrc` copied before `npm ci`, and
+  there is no `ssh`, only HTTPS. See [Git in builds](../../../docs/git-dependencies.md), which also
+  covers copying git into the run image.
 - Native addons are built for glibc (Wolfi is glibc-based, not musl).
 
 ## Running it hardened

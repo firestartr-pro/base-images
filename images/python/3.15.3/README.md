@@ -61,6 +61,8 @@ CMD ["-m", "src.main"]
 
 - The runtime has no shell, so directories your app writes to (a SQLite volume, say) are
   created in the build stage and copied with `COPY --from=build --chown=65532:65532`.
+- Dependencies from git URLs: use `git+https://`, there is no `ssh`. See
+  [Git in builds](../../../docs/git-dependencies.md), which also covers copying git into the run image.
 - Native wheels must be built for glibc (Wolfi is glibc-based, not musl).
 
 ## Running it hardened

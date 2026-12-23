@@ -11,7 +11,8 @@
 #            goes on verifying the images and pr_verify reports its result on that commit too.
 #            A PR from a fork gets no commit (its token is read-only): pr_verify fails until a
 #            maintainer pushes them.
-#   plan     which image folders changed, and whether their revision is already released
+#   plan     which image folders changed, whether merging releases them (not when only their tests
+#            changed), and whether their revision is already released
 #   lint     hadolint + shellcheck on the whole repo (annotations)
 #   build    multi-arch snapshot of each changed image, every variant ->
 #            <repo>-snapshots/<image>:<tag>[-build]-pr<N>[-<sha>]
@@ -155,9 +156,9 @@ jobs:
             echo "plan=$plan"
             echo "dirs=$(jq -c '[.[].dir]' <<<"$plan")"
             echo "tests=$(jq -c '[.[] | . as $i | $i.variants[] as $v | $i.platforms[] | {dir: $i.dir, variant: $v.variant, platform: .}]' <<<"$plan")"
-            echo "blocked=$(jq 'any(.exists)' <<<"$plan")"
+            echo "blocked=$(jq 'any(.release and .exists)' <<<"$plan")"
           } >> "$GITHUB_OUTPUT"
-          jq -r '.[] | select(.exists) | "::error file=\(.dir)/compose.yaml,line=1,title=revision already released::\(.name):\(.tag) already exists in the release registry. Bump the revision in \(.dir)/compose.yaml."' <<<"$plan"
+          jq -r '.[] | select(.release and .exists) | "::error file=\(.dir)/compose.yaml,line=1,title=revision already released::\(.name):\(.tag) already exists in the release registry. Bump the revision in \(.dir)/compose.yaml."' <<<"$plan"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: plan

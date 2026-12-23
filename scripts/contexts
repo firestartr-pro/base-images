@@ -2,14 +2,18 @@
 # Print, as a JSON array, the image folders changed between two git refs.
 # Changes that never change the image don't count:
 # - Markdown (README.md, CHANGELOG.md);
+# - its tests (container-structure-test*.yaml, smoke-test.*, smoke/), unless --with-tests: they are
+#   worth running (pr-verify), but there is nothing to release;
 # - a compose.yaml whose resolved config is the same (comments, formatting), when it's the
 #   folder's only other change.
 #
-#   scripts/contexts <base-ref> [<head-ref>]     e.g. scripts/contexts origin/main HEAD
+#   scripts/contexts [--with-tests] <base-ref> [<head-ref>]     e.g. scripts/contexts origin/main HEAD
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
 
-[ $# -ge 1 ] || die "usage: $0 <base-ref> [<head-ref>]"
+WITH_TESTS=0
+if [ "${1:-}" = "--with-tests" ]; then WITH_TESTS=1; shift; fi
+[ $# -ge 1 ] || die "usage: $0 [--with-tests] <base-ref> [<head-ref>]"
 BASE="$1" HEAD_REF="${2:-HEAD}"
 cd "$REPO_ROOT" || exit 1
 
@@ -33,7 +37,11 @@ same_config() { # dir
 }
 
 # awk, not grep -v: grep exits 1 when nothing is left, which pipefail turns into a failure.
-CHANGED="$(git diff --name-only "$BASE" "$HEAD_REF" -- images | awk -F/ '!/\.md$/ && NF >= 4')"
+# $4 is the file or folder right inside the image folder.
+CHANGED="$(git diff --name-only "$BASE" "$HEAD_REF" -- images | awk -F/ -v with_tests="$WITH_TESTS" '
+  /\.md$/ || NF < 4 { next }
+  !with_tests && ($4 ~ /^container-structure-test.*\.yaml$/ || $4 ~ /^smoke-test\./ || $4 == "smoke") { next }
+  { print }')"
 awk -F/ 'NF { print $1 "/" $2 "/" $3 }' <<<"$CHANGED" | sort -u |
   while read -r dir; do
     # Deleted folders are not released.
