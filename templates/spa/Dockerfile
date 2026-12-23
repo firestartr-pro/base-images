@@ -17,7 +17,8 @@
 #   NGINX_CONF      your own nginx server configuration, relative to the root of your source
 #                   (default: the built-in one below)
 #
-# Your source needs package.json and package-lock.json. The built-in configuration serves the
+# Your source needs package.json and package-lock.json; an .npmrc is used if there is one.
+# The built-in configuration serves the
 # site on 8080 with client-side routing (unknown paths get index.html), caches /assets/ (hashed
 # file names) for a year and never caches the rest, and answers /healthz. There is no backend
 # proxy: route /api to your API at the ingress, or set NGINX_CONF to a configuration that proxies
@@ -38,7 +39,8 @@ COPY . /
 # Dependencies, the build, then the site and its nginx configuration staged in /tmp/out.
 FROM ${BASE_REGISTRY}/node:${BASE_TAG}-build AS build
 WORKDIR /app
-COPY --from=source --chown=65532:65532 package.json package-lock.json ./
+# .npmrc is optional: the wildcard lets the build go on without one.
+COPY --from=source --chown=65532:65532 package.json package-lock.json .npmrc* ./
 RUN npm ci --no-audit --no-fund
 COPY --from=source --chown=65532:65532 . ./
 ARG BUILD_SCRIPT=build

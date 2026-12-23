@@ -17,7 +17,8 @@
 #   WRITABLE_DIRS   space-separated absolute top-level directories (e.g. "/data") created empty and
 #                   owned by the nonroot user; the runtime has no shell to create them
 #
-# Your source needs package.json and package-lock.json. Dev dependencies are pruned after the build.
+# Your source needs package.json and package-lock.json; an .npmrc is used if there is one.
+# Dev dependencies are pruned after the build.
 # The entrypoint is `node` and the default command `.`, which runs package.json "main"; pass another
 # file to override it (docker run IMAGE server.js, compose `command:`, Kubernetes `args:`).
 
@@ -36,7 +37,8 @@ COPY . /
 # runtime has no shell to create them).
 FROM ${BASE_REGISTRY}/node:${BASE_TAG}-build AS build
 WORKDIR /app
-COPY --from=source --chown=65532:65532 package.json package-lock.json ./
+# .npmrc is optional: the wildcard lets the build go on without one.
+COPY --from=source --chown=65532:65532 package.json package-lock.json .npmrc* ./
 RUN npm ci --no-audit --no-fund
 COPY --from=source --chown=65532:65532 . ./
 ARG BUILD_SCRIPT=build
