@@ -231,7 +231,7 @@ tests
   source, the build output and the production dependencies. `NODE_ENV=production` is set by the
   run image. An `.npmrc` in your source is used by `npm ci` (git dependencies need
   `allow-git=root` in it: [Git in builds](../docs/git-dependencies.md)). It ends up in `/app` too, so
-  don't write tokens in it.
+  don't write tokens in it: use a [build secret](../docs/git-dependencies.md#tokens-for-private-packages).
 - **go:** only the binary, `/app/app`, built with `CGO_ENABLED=0` (the run image has no libc) and
   the pinned toolchain (`GOTOOLCHAIN=local`: a newer `go` line in `go.mod` fails the build instead
   of downloading another toolchain). Modules are downloaded in their own layer, cached until
