@@ -2,6 +2,11 @@
 
 One entry per released revision, newest first. Written by pr-verify from the pull request description.
 
+## 3.15.3-r3 ([#37](https://github.com/firestartr-pro/base-images/pull/37)) · [release](https://github.com/firestartr-pro/base-images/releases/tag/python%403.15.3-r3)
+
+- The build variant includes `git`, for dependencies installed from git URLs.
+- The run variant is unchanged apart from the current Wolfi builds of its packages.
+
 ## 3.15.3-r2 ([#36](https://github.com/firestartr-pro/base-images/pull/36)) · [release](https://github.com/firestartr-pro/base-images/releases/tag/python%403.15.3-r2)
 
 Rebuild of python 3.15.3 on updated Wolfi packages:

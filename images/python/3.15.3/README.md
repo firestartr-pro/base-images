@@ -13,7 +13,7 @@ ghcr.io/firestartr-pro/base-images/python:3.15                # floating: newest
 | Variant | Tag suffix | What it is |
 |---|---|---|
 | **run** | none, or `-run` | the runtime below: no shell, no pip, entrypoint `python3` |
-| **build** | `-build` | the same pinned Python plus a shell (busybox) and pip; no entrypoint, `CMD ["/bin/sh"]`; still nonroot, still no `apk` |
+| **build** | `-build` | the same pinned Python plus a shell (busybox), pip and git; no entrypoint, `CMD ["/bin/sh"]`; still nonroot, still no `apk` |
 
 The build variant also carries debugging tools (`curl`, `drill` for DNS, `nc`, `jq`), so it
 can be attached to a running pod as an ephemeral debug container:

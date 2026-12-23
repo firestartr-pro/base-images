@@ -2,6 +2,11 @@
 
 One entry per released revision, newest first. Written by pr-verify from the pull request description.
 
+## 3.14.11-r3 ([#37](https://github.com/firestartr-pro/base-images/pull/37)) · [release](https://github.com/firestartr-pro/base-images/releases/tag/python%403.14.11-r3)
+
+- The build variant includes `git`, for dependencies installed from git URLs.
+- The run variant is unchanged apart from the current Wolfi builds of its packages.
+
 ## 3.14.11-r2 ([#35](https://github.com/firestartr-pro/base-images/pull/35)) · [release](https://github.com/firestartr-pro/base-images/releases/tag/python%403.14.11-r2)
 
 Rebuild of python 3.14.11 on updated Wolfi packages:

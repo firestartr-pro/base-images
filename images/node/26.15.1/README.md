@@ -14,7 +14,7 @@ ghcr.io/firestartr-pro/base-images/node:26                   # floating: newest 
 | Variant | Tag suffix | What it is |
 |---|---|---|
 | **run** | none, or `-run` | the runtime below: no shell, no npm, entrypoint `node` |
-| **build** | `-build` | the same pinned Node plus a shell (busybox), npm, node-gyp and yarn 1 (classic); no entrypoint, `CMD ["/bin/sh"]`, no `NODE_ENV`; still nonroot, still no `apk` |
+| **build** | `-build` | the same pinned Node plus a shell (busybox), npm, node-gyp, yarn 1 (classic) and git; no entrypoint, `CMD ["/bin/sh"]`, no `NODE_ENV`; still nonroot, still no `apk` |
 
 The build variant also carries debugging tools (`curl`, `drill` for DNS, `nc`, `jq`), so it
 can be attached to a running pod as an ephemeral debug container:
