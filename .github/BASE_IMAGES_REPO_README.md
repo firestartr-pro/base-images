@@ -119,6 +119,14 @@ Every release (`<image>@<version>-r<revision>`) is published as two variants, fr
 - Tests: `container-structure-test.build.yaml`, the pin check against the rootfs and
   rootfs-build stages, Dockle and Trivy. The read-only smoke test is for the run variant only.
 - The build variant is optional (a web server image may have only `run`).
+- **The build variant is also the debug image for production.** Distroless run images have
+  nothing to `kubectl exec` into. Attach the build variant of the same release to the running pod
+  as an ephemeral container (`kubectl debug --target=<container> --profile=restricted`): same uid,
+  no capabilities, and it sees the app's processes, files and network. For that, add the debugging
+  tools to `x-wolfi.build-packages`: `curl`, `drill` (DNS), `netcat-openbsd` (`nc`) and `jq` all
+  work without capabilities and add little size. A run-only image (`nginx`) is debugged with
+  another image's build variant that has the same uid. Full guide: firestartr-pro/base-images
+  [`docs/prod-debugging.md`](https://github.com/firestartr-pro/base-images/blob/main/docs/prod-debugging.md).
 - `x-wolfi.runtime` (the package whose upstream version is the image's version) is usually in the
   run set. For a compiled language it's the toolchain, so it's only in `build-packages`;
   `wolfi-lock` holds it, and every package of its recipe, to the folder's version wherever it's listed.
@@ -171,8 +179,10 @@ deployment).
     variant.
   - build: `-build` (`3.15.2-r0-build`, `3.15.2-build`, `3.15-build`, `3-build`).
   - Both variants of a release move together.
-  - Tools that read versions from tags (Renovate) treat everything after the first `-` as a
-    suffix. For automated updates, use a floating tag pinned by digest (`3.15-build@sha256:...`).
+  - **Automated updates:** Dependabot (`package-ecosystem: docker`) understands these tags,
+    both an exact `3.15.2-r0-build` and a floating tag pinned by digest (`3.15-build@sha256:...`),
+    as long as the consumer writes each `FROM` out: it doesn't resolve `ARG`s in `FROM`. Details:
+    firestartr-pro/base-images [`docs/updating-base-images.md`](https://github.com/firestartr-pro/base-images/blob/main/docs/updating-base-images.md).
 - **Releases are immutable:** publishing a tag that already exists aborts (exit code `17`)
   unless explicitly overridden (§7.3). Every change to the image therefore needs a revision bump.
 - One folder **per patch version**: a new upstream patch means a new folder (copied from the
