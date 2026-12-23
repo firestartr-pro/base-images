@@ -72,10 +72,11 @@ commandTests:
     command: /bin/sh
     args: ["-c", "id -u && python3 -m venv /app/.venv && /app/.venv/bin/pip --version >/dev/null && echo ok"]
     expectedOutput: ["(?m)^65532$", "(?m)^ok$"]
-  - name: "git clones over https as nonroot"
+  # No network: a local clone, and the https helper getting as far as opening a connection.
+  - name: "git clones, and its https helper runs, as nonroot"
     command: /bin/sh
-    args: ["-c", "git --version && test -x \"$(git --exec-path)/git-remote-https\" && git init -q /tmp/g && echo ok"]
-    expectedOutput: ["(?m)^git version ", "(?m)^ok$"]
+    args: ["-c", "git init -q /tmp/g && git -C /tmp/g -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m cloned && git clone -q file:///tmp/g /tmp/c && git -C /tmp/c log --format=%s; git ls-remote https://127.0.0.1:1/x 2>&1 | grep -o 'Failed to connect'"]
+    expectedOutput: ["(?m)^cloned$", "(?m)^Failed to connect$"]
   - name: "debugging tools run without capabilities"
     command: /bin/sh
     args: ["-c", "curl --version >/dev/null && drill -v >/dev/null && nc -h 2>&1 | grep -q netcat && echo {} | jq -e . >/dev/null && echo ok"]
