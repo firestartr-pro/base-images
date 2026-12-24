@@ -37,7 +37,6 @@ healthcheck is `rabbitmq-diagnostics -q ping`.
 ## Run it
 
 ```bash
-docker login ghcr.io                     # the base images are private to the org
 cd examples/arcade
 docker compose up --build --wait         # the arcade: http://localhost:8090
                                          # its integration checks: http://localhost:8091
