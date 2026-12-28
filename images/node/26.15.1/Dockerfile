@@ -9,7 +9,7 @@
 # The package pins in this RUN (every package, dependencies included) are generated: don't edit them
 # by hand. scripts/wolfi-lock rewrites them from x-wolfi.packages in compose.yaml, and the weekly
 # wolfi-update workflow runs it and opens a PR when Wolfi has newer builds.
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:2784fca8e78c1f0625487a63bc01b0c86c5fe66c1f3f67ed6bbed48aa6f16200 AS rootfs
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:0832f44406b8c9adac5783a829e2cae1daa7a7f32f56e61135f13151995385fc AS rootfs
 ARG NONROOT_ID=65532
 RUN mkdir -p /rootfs/etc/apk \
   && cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
@@ -33,8 +33,8 @@ RUN mkdir -p /rootfs/etc/apk \
     libstdc++=16.2.0-r5 \
     libuv=1.53.0-r1 \
     nodejs-26=26.15.1-r0 \
-    openssl-4.0-libcrypto=4.0.4-r6 \
-    openssl-4.0-libssl=4.0.4-r6 \
+    openssl-4.0-libcrypto=4.0.5_git20261222-r0 \
+    openssl-4.0-libssl=4.0.5_git20261222-r0 \
     openssl-provider-legacy-allowed=4.1.1-r1 \
     tzdata=2026f-r1 \
     wolfi-baselayout=20230201-r31 \
@@ -57,7 +57,7 @@ RUN cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
     cyrus-sasl-heimdal-libs=2.1.28-r59 \
     drill=1.9.2-r4 \
     gdbm=1.26-r10 \
-    git=2.98.0-r0 \
+    git=2.98.0-r1 \
     glibc-2.44-iconv-common=2.44-r39 \
     heimdal-libs=7.9.0-r0 \
     jq=1.8.2-r5 \
@@ -80,13 +80,13 @@ RUN cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
     libverto=0.3.2-r12 \
     libxcrypt=4.5.2-r8 \
     lmdb=0.9.35-r4 \
-    ncurses-terminfo-base=6.6.20261219-r0 \
-    ncurses=6.6.20261219-r0 \
+    ncurses-terminfo-base=6.6.20261226-r0 \
+    ncurses=6.6.20261226-r0 \
     netcat-openbsd=1.239-r1 \
     nghttp3=1.20.0-r0 \
-    ngtcp2=1.27.0-r0 \
+    ngtcp2=1.27.1-r0 \
     node-gyp=13.2.0-r1 \
-    npm-12=12.2.3-r5 \
+    npm-12=12.2.3-r6 \
     oniguruma=6.9.10-r8 \
     readline=8.3-r4 \
     sqlite-libs=3.55.0-r0 \
