@@ -11,13 +11,14 @@
 # The package pins in this RUN (every package, dependencies included) are generated: don't edit them
 # by hand. scripts/wolfi-lock rewrites them from x-wolfi.packages in compose.yaml, and the weekly
 # wolfi-update workflow runs it and opens a PR when Wolfi has newer builds.
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS rootfs
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:0832f44406b8c9adac5783a829e2cae1daa7a7f32f56e61135f13151995385fc AS rootfs
 ARG NONROOT_ID=65532
 RUN mkdir -p /rootfs/etc/apk \
   && cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
   && apk add --no-cache --no-scripts --root=/rootfs --initdb \
     PQC-MLDSA=1-r0 \
     PQC-MLKEM=1-r0 \
+    PQC-RFC-10024=1-r0 \
     PQC-SLHDSA=1-r0 \
     alsa-lib=1.2.16.1-r6 \
     ca-certificates-bundle=20261118-r0 \
@@ -25,12 +26,12 @@ RUN mkdir -p /rootfs/etc/apk \
     fontconfig-config=2.18.4-r0 \
     freetype=2.15.0-r0 \
     giflib=6.1.3-r5 \
-    glibc-2.44-locale-posix=2.44-r38 \
-    glibc-2.44=2.44-r38 \
+    glibc-2.44-locale-posix=2.44-r39 \
+    glibc-2.44=2.44-r39 \
     java-cacerts=20261118-r0 \
     java-common-jre=0.2-r5 \
     lcms2=2.20-r0 \
-    ld-linux-2.44=2.44-r38 \
+    ld-linux-2.44=2.44-r39 \
     libbrotlicommon1=1.2.1-r4 \
     libbrotlidec1=1.2.1-r4 \
     libbrotlienc1=1.2.1-r4 \
@@ -50,10 +51,10 @@ RUN mkdir -p /rootfs/etc/apk \
     libxi=1.8.4-r0 \
     libxrender=0.9.13-r0 \
     libxtst=1.2.6-r0 \
-    openjdk-25-default-jvm=25.0.5.1-r3 \
-    openjdk-25-jre-headless=25.0.5.1-r3 \
-    openjdk-25-jre=25.0.5.1-r3 \
-    openssl-4.0-libcrypto=4.0.4-r6 \
+    openjdk-25-default-jvm=25.0.5.1-r4 \
+    openjdk-25-jre-headless=25.0.5.1-r4 \
+    openjdk-25-jre=25.0.5.1-r4 \
+    openssl-4.0-libcrypto=4.0.5_git20261222-r0 \
     openssl-provider-legacy-allowed=4.1.1-r1 \
     p11-kit-trust=0.26.6-r0 \
     p11-kit=0.26.6-r0 \
@@ -74,7 +75,6 @@ RUN mkdir -p /rootfs/etc/apk \
 FROM rootfs AS rootfs-build
 RUN cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
   && apk add --no-cache --no-scripts --root=/rootfs \
-    PQC-RFC-10024=1-r0 \
     busybox=1.38.0-r4 \
     curl=8.24.0-r0 \
     cyrus-sasl-heimdal-libs=2.1.28-r59 \
@@ -88,27 +88,27 @@ RUN cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
     ldns=1.9.2-r3 \
     libbsd=0.12.2-r12 \
     libcom_err=1.47.4-r6 \
-    libcrypt1-2.44=2.44-r38 \
+    libcrypt1-2.44=2.44-r39 \
     libcurl-openssl4=8.24.0-r0 \
     libidn2=2.3.8-r13 \
     libjq1=1.8.2-r5 \
     libldap-2.7=2.7.2-r2 \
     libmd=1.3.0-r3 \
-    libnghttp2-14=1.71.0-r2 \
+    libnghttp2-14=1.72.0-r0 \
     libpsl=0.23.3-r5 \
     libunistring=1.5-r1 \
     libverto=0.3.2-r12 \
     libxcrypt=4.5.2-r8 \
     lmdb=0.9.35-r4 \
     maven-3.9=3.9.16-r4 \
-    ncurses-terminfo-base=6.6.20261219-r0 \
-    ncurses=6.6.20261219-r0 \
+    ncurses-terminfo-base=6.6.20261226-r0 \
+    ncurses=6.6.20261226-r0 \
     netcat-openbsd=1.239-r1 \
     nghttp3=1.20.0-r0 \
-    ngtcp2=1.27.0-r0 \
+    ngtcp2=1.27.1-r0 \
     oniguruma=6.9.10-r8 \
-    openjdk-25=25.0.5.1-r3 \
-    openssl-4.0-libssl=4.0.4-r6 \
+    openjdk-25=25.0.5.1-r4 \
+    openssl-4.0-libssl=4.0.5_git20261222-r0 \
     readline=8.3-r4 \
     sqlite-libs=3.55.0-r0 \
   && rm -rf /rootfs/etc/apk/keys /rootfs/etc/apk/repositories /rootfs/var/cache/apk \
