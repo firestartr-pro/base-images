@@ -9,7 +9,7 @@
 # The package pins in this RUN (every package, dependencies included) are generated: don't edit them
 # by hand. scripts/wolfi-lock rewrites them from x-wolfi.packages in compose.yaml, and the weekly
 # wolfi-update workflow runs it and opens a PR when Wolfi has newer builds.
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:2784fca8e78c1f0625487a63bc01b0c86c5fe66c1f3f67ed6bbed48aa6f16200 AS rootfs
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:0832f44406b8c9adac5783a829e2cae1daa7a7f32f56e61135f13151995385fc AS rootfs
 ARG NONROOT_ID=65532
 RUN mkdir -p /rootfs/etc/apk \
   && cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
@@ -34,15 +34,15 @@ RUN mkdir -p /rootfs/etc/apk \
     libuuid=2.42.4-r4 \
     libzstd1=1.6.0-r0 \
     mpdecimal=4.0.1-r7 \
-    ncurses-terminfo-base=6.6.20261219-r0 \
-    ncurses=6.6.20261219-r0 \
-    openssl-4.0-libcrypto=4.0.4-r6 \
-    openssl-4.0-libssl=4.0.4-r6 \
+    ncurses-terminfo-base=6.6.20261226-r0 \
+    ncurses=6.6.20261226-r0 \
+    openssl-4.0-libcrypto=4.0.5_git20261222-r0 \
+    openssl-4.0-libssl=4.0.5_git20261222-r0 \
     openssl-provider-legacy-allowed=4.1.1-r1 \
     py3-pip-wheel=26.3.1-r0 \
-    python-3.14-base=3.14.11_git20261216-r0 \
-    python-3.14-runtime=3.14.11_git20261216-r0 \
-    python-3.14=3.14.11_git20261216-r0 \
+    python-3.14-base=3.14.11_git20261223-r0 \
+    python-3.14-runtime=3.14.11_git20261223-r0 \
+    python-3.14=3.14.11_git20261223-r0 \
     readline=8.3-r4 \
     sqlite-libs=3.55.0-r0 \
     tzdata=2026f-r1 \
@@ -66,7 +66,7 @@ RUN cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
     curl=8.24.0-r0 \
     cyrus-sasl-heimdal-libs=2.1.28-r59 \
     drill=1.9.2-r4 \
-    git=2.98.0-r0 \
+    git=2.98.0-r1 \
     glibc-2.44-iconv-common=2.44-r39 \
     heimdal-libs=7.9.0-r0 \
     jq=1.8.2-r5 \
@@ -91,7 +91,7 @@ RUN cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
     lmdb=0.9.35-r4 \
     netcat-openbsd=1.239-r1 \
     nghttp3=1.20.0-r0 \
-    ngtcp2=1.27.0-r0 \
+    ngtcp2=1.27.1-r0 \
     oniguruma=6.9.10-r8 \
     py3.14-pip-base=26.3.1-r0 \
     py3.14-pip=26.3.1-r0 \

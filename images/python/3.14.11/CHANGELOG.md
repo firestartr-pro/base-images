@@ -2,6 +2,21 @@
 
 One entry per released revision, newest first. Written by pr-verify from the pull request description.
 
+## 3.14.11-r4 ([#46](https://github.com/firestartr-pro/base-images/pull/46)) · [release](https://github.com/firestartr-pro/base-images/releases/tag/python%403.14.11-r4)
+
+Rebuild of python 3.14.11 on updated Wolfi packages:
+
+- `git`: 2.98.0-r0 → 2.98.0-r1
+- `ncurses-terminfo-base`: 6.6.20261219-r0 → 6.6.20261226-r0
+- `ncurses`: 6.6.20261219-r0 → 6.6.20261226-r0
+- `ngtcp2`: 1.27.0-r0 → 1.27.1-r0
+- `openssl-4.0-libcrypto`: 4.0.4-r6 → 4.0.5_git20261222-r0
+- `openssl-4.0-libssl`: 4.0.4-r6 → 4.0.5_git20261222-r0
+- `python-3.14-base`: 3.14.11_git20261216-r0 → 3.14.11_git20261223-r0
+- `python-3.14-runtime`: 3.14.11_git20261216-r0 → 3.14.11_git20261223-r0
+- `python-3.14`: 3.14.11_git20261216-r0 → 3.14.11_git20261223-r0
+- wolfi-base: `sha256:2784fca8e78c` → `sha256:0832f44406b8`
+
 ## 3.14.11-r3 ([#37](https://github.com/firestartr-pro/base-images/pull/37)) · [release](https://github.com/firestartr-pro/base-images/releases/tag/python%403.14.11-r3)
 
 - The build variant includes `git`, for dependencies installed from git URLs.
