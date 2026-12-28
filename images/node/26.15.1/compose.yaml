@@ -50,12 +50,12 @@ x-build: &build
 
 services:
   run:
-    image: ${REGISTRY:-local/base-images}/node:26.15.1-r1
+    image: ${REGISTRY:-local/base-images}/node:26.15.1-r2
     build:
       <<: *build
       target: run
   build:
-    image: ${REGISTRY:-local/base-images}/node:26.15.1-r1-build
+    image: ${REGISTRY:-local/base-images}/node:26.15.1-r2-build
     build:
       <<: *build
       target: build
