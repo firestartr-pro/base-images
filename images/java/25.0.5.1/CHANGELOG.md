@@ -2,6 +2,26 @@
 
 One entry per released revision, newest first. Written by pr-verify from the pull request description.
 
+## 25.0.5.1-r5 ([#41](https://github.com/firestartr-pro/base-images/pull/41)) · [release](https://github.com/firestartr-pro/base-images/releases/tag/java%4025.0.5.1-r5)
+
+Rebuild of java 25.0.5.1 on updated Wolfi packages:
+
+- `glibc-2.44-locale-posix`: 2.44-r38 → 2.44-r39
+- `glibc-2.44`: 2.44-r38 → 2.44-r39
+- `ld-linux-2.44`: 2.44-r38 → 2.44-r39
+- `libcrypt1-2.44`: 2.44-r38 → 2.44-r39
+- `libnghttp2-14`: 1.71.0-r2 → 1.72.0-r0
+- `ncurses-terminfo-base`: 6.6.20261219-r0 → 6.6.20261226-r0
+- `ncurses`: 6.6.20261219-r0 → 6.6.20261226-r0
+- `ngtcp2`: 1.27.0-r0 → 1.27.1-r0
+- `openjdk-25-default-jvm`: 25.0.5.1-r3 → 25.0.5.1-r4
+- `openjdk-25-jre-headless`: 25.0.5.1-r3 → 25.0.5.1-r4
+- `openjdk-25-jre`: 25.0.5.1-r3 → 25.0.5.1-r4
+- `openjdk-25`: 25.0.5.1-r3 → 25.0.5.1-r4
+- `openssl-4.0-libcrypto`: 4.0.4-r6 → 4.0.5_git20261222-r0
+- `openssl-4.0-libssl`: 4.0.4-r6 → 4.0.5_git20261222-r0
+- wolfi-base: `sha256:08fde33c72c0` → `sha256:0832f44406b8`
+
 ## 25.0.5.1-r4 ([#30](https://github.com/firestartr-pro/base-images/pull/30)) · [release](https://github.com/firestartr-pro/base-images/releases/tag/java%4025.0.5.1-r4)
 
 Rebuild of java 25.0.5.1 on updated Wolfi packages:
