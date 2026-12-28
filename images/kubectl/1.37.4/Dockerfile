@@ -9,7 +9,7 @@
 # The package pins in this RUN (every package, dependencies included) are generated: don't edit them
 # by hand. scripts/wolfi-lock rewrites them from x-wolfi.packages in compose.yaml, and the weekly
 # wolfi-update workflow runs it and opens a PR when Wolfi has newer builds.
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS rootfs
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:0832f44406b8c9adac5783a829e2cae1daa7a7f32f56e61135f13151995385fc AS rootfs
 ARG NONROOT_ID=65532
 RUN mkdir -p /rootfs/etc/apk \
   && cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
@@ -24,10 +24,10 @@ RUN mkdir -p /rootfs/etc/apk \
     curl=8.24.0-r0 \
     cyrus-sasl-heimdal-libs=2.1.28-r59 \
     gdbm=1.26-r10 \
-    git=2.56.1-r4 \
-    glibc-2.44-iconv-common=2.44-r38 \
-    glibc-2.44-locale-posix=2.44-r38 \
-    glibc-2.44=2.44-r38 \
+    git=2.98.0-r1 \
+    glibc-2.44-iconv-common=2.44-r39 \
+    glibc-2.44-locale-posix=2.44-r39 \
+    glibc-2.44=2.44-r39 \
     heimdal-libs=7.9.0-r0 \
     jq=1.8.2-r5 \
     keyutils-libs=1.6.3-r42 \
@@ -35,19 +35,19 @@ RUN mkdir -p /rootfs/etc/apk \
     krb5-libs=1.22.5-r0 \
     kubectl-1.37-default=1.37.4-r2 \
     kubectl-1.37=1.37.4-r2 \
-    ld-linux-2.44=2.44-r38 \
+    ld-linux-2.44=2.44-r39 \
     libbrotlicommon1=1.2.1-r4 \
     libbrotlidec1=1.2.1-r4 \
     libbrotlienc1=1.2.1-r4 \
     libcom_err=1.47.4-r6 \
-    libcrypt1-2.44=2.44-r38 \
+    libcrypt1-2.44=2.44-r39 \
     libcurl-openssl4=8.24.0-r0 \
     libexpat1=2.11.0-r0 \
     libgcc=16.2.0-r5 \
     libidn2=2.3.8-r13 \
     libjq1=1.8.2-r5 \
     libldap-2.7=2.7.2-r2 \
-    libnghttp2-14=1.71.0-r2 \
+    libnghttp2-14=1.72.0-r0 \
     libpcre2-8-0=10.50-r0 \
     libproc-2-0=4.0.8-r0 \
     libpsl=0.23.3-r5 \
@@ -55,13 +55,13 @@ RUN mkdir -p /rootfs/etc/apk \
     libverto=0.3.2-r12 \
     libxcrypt=4.5.2-r8 \
     lmdb=0.9.35-r4 \
-    ncurses-terminfo-base=6.6.20261219-r0 \
-    ncurses=6.6.20261219-r0 \
+    ncurses-terminfo-base=6.6.20261226-r0 \
+    ncurses=6.6.20261226-r0 \
     nghttp3=1.20.0-r0 \
-    ngtcp2=1.27.0-r0 \
+    ngtcp2=1.27.1-r0 \
     oniguruma=6.9.10-r8 \
-    openssl-4.0-libcrypto=4.0.4-r6 \
-    openssl-4.0-libssl=4.0.4-r6 \
+    openssl-4.0-libcrypto=4.0.5_git20261222-r0 \
+    openssl-4.0-libssl=4.0.5_git20261222-r0 \
     openssl-provider-legacy-allowed=4.1.1-r1 \
     procps=4.0.8-r0 \
     readline=8.3-r4 \
