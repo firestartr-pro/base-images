@@ -39,7 +39,9 @@ Every image is:
 - **Distroless at runtime:** the run image has no shell, no busybox and no package manager. The
   build image adds a shell, the language's toolchain or package manager, and a few debugging
   tools ([Debugging in production](#debugging-in-production)). Both are assembled from pinned
-  [Wolfi](https://github.com/wolfi-dev) packages onto `scratch`.
+  [Wolfi](https://github.com/wolfi-dev) packages onto `scratch`. One exception: Node.js 24 is the
+  official nodejs.org build, because Wolfi no longer maintains that line for free
+  ([details](images/node/24.24.0/README.md#where-nodejs-comes-from)).
 - **Non-root:** runs as `65532:65532` by default.
 - **Read-only-rootfs ready:** tested with `--read-only`, `--cap-drop ALL` and
   `no-new-privileges` on every build.
@@ -314,6 +316,7 @@ scripts/test  images/python/3.15.2        # run variant: structure, pins, dockle
 scripts/test  images/python/3.15.2 --variant build
 scripts/lint  --all                       # hadolint (images and templates), shellcheck, actionlint, zizmor
 scripts/wolfi-lock images/python/3.15.2   # re-resolve Wolfi pins (--check to only compare)
+scripts/upstream-lock images/node/24.24.0 # re-pin a runtime that is not a Wolfi package (node 24)
 
 # rehearse a full release against a local registry
 docker run -d -p 5001:5000 registry:2

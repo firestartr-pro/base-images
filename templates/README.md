@@ -163,7 +163,7 @@ template must reuse these, not invent its own.
 
 | Arg | Templates | Default | Meaning |
 |---|---|---|---|
-| `BASE_TAG` | all | `3.15` (python), `26` (node, spa), `1.27` (go), `1.100` (rust), `25` (java), `8.5` (php) | Tag of the language image the app builds and runs on. For `spa`, the node image that builds the site. |
+| `BASE_TAG` | all | `3.15` (python), `26` (node, spa; `24` also works), `1.27` (go), `1.100` (rust), `25` (java), `8.5` (php) | Tag of the language image the app builds and runs on. For `spa`, the node image that builds the site. |
 | `SERVER_TAG` | spa, php (`web` target) | `1.31` | Tag of the web server image (`nginx`) that serves the site, or sits in front of php-fpm. |
 | `BASE_REGISTRY` | all | `ghcr.io/firestartr-pro/base-images` | Where the base images live, e.g. a mirror. |
 | `BUILD_SCRIPT` | node, spa | `build` | The `package.json` script run after `npm ci`. node: skipped if the script doesn't exist or the arg is empty. |

@@ -24,7 +24,7 @@ The [`node` and `spa` templates](../templates/README.md) copy it if it exists. D
 in `.npmrc`: the node template ships all of your source in the image, that file included. See
 [Tokens](#tokens-for-private-packages) for what to do instead.
 
-yarn 1 and pip need no setting.
+yarn 1, pip and the npm 11 of the node 24 image need no setting.
 
 ## HTTPS only, no ssh
 

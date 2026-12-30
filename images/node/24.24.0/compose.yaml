@@ -1,0 +1,70 @@
+# Build spec for this image (Compose Build Specification).
+# Build it with scripts/build, which is what CI runs too: `scripts/build images/node/24.24.0`.
+#
+# Two variants of the same release, built from the same pinned packages:
+#   run    node:<version>-r<revision>         distroless runtime (no shell, no package manager)
+#   build  node:<version>-r<revision>-build   the same runtime plus a shell (busybox), npm (with node-gyp) and yarn 1,
+#                                              for the build stage of a service's Dockerfile
+# The image tag is <version>-r<revision>. Bump the revision on every change to this folder;
+# a new upstream patch gets a new folder instead.
+
+# Node.js is not a Wolfi package here. Wolfi's free repository only maintains the newest Node.js line
+# and stopped updating nodejs-24 in November 2026, so this image takes the project's official build.
+# scripts/upstream-lock pins its URL and SHA256 per platform in the Dockerfile, after checking the
+# signature of the checksums, and the weekly wolfi-update follows the 24.x releases.
+# The versions of the line: scripts/upstream-lock <this folder> --available.
+x-upstream:
+  source: nodejs.org          # https://nodejs.org/dist/
+  line: "24"                  # LTS, supported until 2028-04-30: https://github.com/nodejs/release#release-schedule
+
+x-wolfi:
+  # Each package links to its Wolfi recipe (github.com/wolfi-dev/os: the upstream source, version
+  # and build steps; one recipe can build several packages).
+  # Top-level packages of the runtime (run) image; scripts/wolfi-lock resolves and pins them
+  # (and their dependencies) in the Dockerfile's rootfs stage.
+  packages:
+    - wolfi-baselayout        # https://github.com/wolfi-dev/os/blob/main/wolfi-baselayout.yaml
+    - ca-certificates-bundle  # https://github.com/wolfi-dev/os/blob/main/ca-certificates.yaml
+    - tzdata                  # https://github.com/wolfi-dev/os/blob/main/tzdata.yaml
+    # The shared libraries the official node binary links to; everything else (OpenSSL, ICU, zlib,
+    # libuv, ...) is inside it. They bring glibc in.
+    - libstdc++               # https://github.com/wolfi-dev/os/blob/main/gcc.yaml
+    - libgcc                  # https://github.com/wolfi-dev/os/blob/main/gcc.yaml
+  # Added on top of `packages` in the build variant only (rootfs-build stage). Adding them must
+  # not change any runtime pin. npm and node-gyp aren't here: Wolfi's depend on its own nodejs
+  # package, a second Node. They come with the official build.
+  build-packages:
+    - busybox                 # https://github.com/wolfi-dev/os/blob/main/busybox.yaml
+    - yarn                    # yarn 1 (classic), for projects with a yarn.lock: https://github.com/wolfi-dev/os/blob/main/yarn.yaml
+    - git                     # dependencies from git URLs, or to copy into a service that needs it: https://github.com/wolfi-dev/os/blob/main/git.yaml
+    # Debugging tools, to use this image as an ephemeral debug container next to the run
+    # variant in production (docs/prod-debugging.md). They work without capabilities.
+    - curl                    # https://github.com/wolfi-dev/os/blob/main/curl.yaml
+    - drill                   # DNS queries (like dig): https://github.com/wolfi-dev/os/blob/main/ldns.yaml
+    - netcat-openbsd          # nc: https://github.com/wolfi-dev/os/blob/main/netcat-openbsd.yaml
+    - jq                      # https://github.com/wolfi-dev/os/blob/main/jq.yaml
+
+# Shared by both variants.
+x-build: &build
+  context: .
+  platforms:
+    - linux/amd64
+    - linux/arm64
+  # Build args reach the Dockerfile as `ARG <NAME>` (declared in every stage that uses it).
+  # scripts/build and CI pass them through unchanged; override one for a local build with
+  # `docker buildx bake --set '*.args.NAME=value'`. NONROOT_ID is the uid/gid of the nonroot
+  # user; the structure tests and the smoke test expect the default 65532.
+  args:
+    NONROOT_ID: "65532"
+
+services:
+  run:
+    image: ${REGISTRY:-local/base-images}/node:24.24.0-r0
+    build:
+      <<: *build
+      target: run
+  build:
+    image: ${REGISTRY:-local/base-images}/node:24.24.0-r0-build
+    build:
+      <<: *build
+      target: build
