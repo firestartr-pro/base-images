@@ -39,7 +39,9 @@ Every image is:
 - **Distroless at runtime:** the run image has no shell, no busybox and no package manager. The
   build image adds a shell, the language's toolchain or package manager, and a few debugging
   tools ([Debugging in production](#debugging-in-production)). Both are assembled from pinned
-  [Wolfi](https://github.com/wolfi-dev) packages onto `scratch`.
+  [Wolfi](https://github.com/wolfi-dev) packages onto `scratch`. One exception: Node.js 24 is the
+  official nodejs.org build, because Wolfi no longer maintains that line for free
+  ([details](images/node/24.24.0/README.md#where-nodejs-comes-from)).
 - **Non-root:** runs as `65532:65532` by default.
 - **Read-only-rootfs ready:** tested with `--read-only`, `--cap-drop ALL` and
   `no-new-privileges` on every build.
@@ -105,6 +107,11 @@ registry and in [Releases](../../releases).
 <td><b>node 26.13</b></td>
 <td><a href="https://github.com/orgs/firestartr-pro/packages/container/package/base-images%2Fnode"><code>ghcr.io/firestartr-pro/base-images/node:26.13</code></a><br>build: <a href="https://github.com/orgs/firestartr-pro/packages/container/package/base-images%2Fnode"><code>ghcr.io/firestartr-pro/base-images/node:26.13-build</code></a></td>
 <td><a href="https://github.com/firestartr-pro/base-images/tree/main/images/node/26.13.1"><code>images/node/26.13.1</code></a>: <a href="https://github.com/firestartr-pro/base-images/blob/main/images/node/26.13.1/CHANGELOG.md">CHANGELOG</a> (pinned tags), <a href="https://github.com/firestartr-pro/base-images/blob/main/images/node/26.13.1/README.md">README</a></td>
+</tr>
+<tr>
+<td><b>node 24.24</b></td>
+<td><a href="https://github.com/orgs/firestartr-pro/packages/container/package/base-images%2Fnode"><code>ghcr.io/firestartr-pro/base-images/node:24.24</code></a><br>build: <a href="https://github.com/orgs/firestartr-pro/packages/container/package/base-images%2Fnode"><code>ghcr.io/firestartr-pro/base-images/node:24.24-build</code></a></td>
+<td><a href="https://github.com/firestartr-pro/base-images/tree/main/images/node/24.24.0"><code>images/node/24.24.0</code></a>: <a href="https://github.com/firestartr-pro/base-images/blob/main/images/node/24.24.0/CHANGELOG.md">CHANGELOG</a> (pinned tags), <a href="https://github.com/firestartr-pro/base-images/blob/main/images/node/24.24.0/README.md">README</a></td>
 </tr>
 <tr>
 <td><b>php 8.5</b></td>
@@ -314,6 +321,7 @@ scripts/test  images/python/3.15.2        # run variant: structure, pins, dockle
 scripts/test  images/python/3.15.2 --variant build
 scripts/lint  --all                       # hadolint (images and templates), shellcheck, actionlint, zizmor
 scripts/wolfi-lock images/python/3.15.2   # re-resolve Wolfi pins (--check to only compare)
+scripts/upstream-lock images/node/24.24.0 # re-pin a runtime that is not a Wolfi package (node 24)
 
 # rehearse a full release against a local registry
 docker run -d -p 5001:5000 registry:2
