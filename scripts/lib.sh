@@ -55,12 +55,16 @@ image_dir() {
 }
 
 # JSON description of an image folder, read from its compose.yaml:
-# {dir, name, version, revision, tag, platforms[], runtime, packages[], build_packages[],
+# {dir, name, version, revision, tag, platforms[], runtime, upstream, packages[], build_packages[],
 #  smoke: {port?, probes?: [{path, expect}]}, variants: [{variant, suffix, service}]}
 #
 # compose.yaml has a `run` service (the runtime image, tag <version>-r<revision>) and optionally a
 # `build` service (same tag + "-build"). A folder with a single service named after the image is
 # the older layout: runtime only.
+#
+# The runtime is a Wolfi package (x-wolfi.runtime) or, for a release line Wolfi doesn't maintain,
+# the upstream project's own build (x-upstream: {source, line}, see scripts/upstream-lock). The
+# other one is null.
 image_info() {
   local dir; dir="$(image_dir "$1")"
   REGISTRY="$LOCAL_REGISTRY" docker compose -f "$REPO_ROOT/$dir/compose.yaml" config --format json 2>/dev/null |
@@ -87,12 +91,16 @@ image_info() {
           revision: ($tag.revision | tonumber),
           tag: $ref[1],
           platforms: ($run.build.platforms // ["linux/amd64", "linux/arm64"]),
-          runtime: (."x-wolfi".runtime // error("x-wolfi.runtime missing")),
+          runtime: ."x-wolfi".runtime,
+          upstream: (."x-upstream" | if . then {source, line: (.line | tostring)} else null end),
           packages: (."x-wolfi".packages // error("x-wolfi.packages missing")),
           build_packages: (."x-wolfi"."build-packages" // []),
           smoke: (."x-smoke" // {}),
           variants: $variants
-        }' || die "cannot read $dir/compose.yaml"
+        }
+      | if (.runtime == null) == (.upstream == null) then
+          error("compose.yaml needs either x-wolfi.runtime or x-upstream")
+        else . end' || die "cannot read $dir/compose.yaml"
 }
 
 # Fails unless the folder name matches the image name and version declared in compose.yaml.
@@ -158,6 +166,32 @@ variant_stages() { # variant
 # The wolfi-base reference (with digest) the Dockerfile's rootfs stage builds from.
 dockerfile_wolfi_base() {
   sed -nE 's/^FROM (cgr\.dev\/chainguard\/wolfi-base[^[:space:]]*) AS rootfs$/\1/p' "$1"
+}
+
+# HTTPS download that fails on HTTP errors and retries transient ones.
+fetch() { curl -fsSL --proto '=https' --retry 3 --max-time 60 "$@"; }
+
+# Releases of an upstream line (x-upstream), oldest first, as JSON: [{version, security}].
+# security: the project published it as a security release.
+upstream_releases() { # source line
+  case "$1" in
+    nodejs.org)
+      fetch https://nodejs.org/dist/index.json | jq -ce --arg line "$2" '
+        [.[] | {version: (.version | ltrimstr("v")), security} | select(.version | startswith($line + "."))]
+        | sort_by(.version | split(".") | map(tonumber))
+        | if length == 0 then error("no releases of line \($line)") else . end' ;;
+    *) die "unknown x-upstream.source $1" ;;
+  esac
+}
+
+# The newest security release of an upstream line after a version, or nothing. The scanners don't
+# cover these runtimes: Trivy only knows the packages in the apk database.
+upstream_security_fix() { # source line version
+  local releases
+  releases="$(upstream_releases "$1" "$2")" || return 1
+  jq -r --arg v "$3" '
+    def key: split(".") | map(tonumber);
+    [.[] | select(.security and (.version | key) > ($v | key))] | last | .version // empty' <<<"$releases"
 }
 
 # container-structure-test binary for this machine, downloaded once and checksum-verified.

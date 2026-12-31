@@ -4,6 +4,14 @@
 # with the vulnerabilities at or above --severity (default CRITICAL) that have a fix.
 # Extra refs (the -build variant) are scanned too, keyed "<platform> (build)"; a missing extra ref
 # (a release from before the build variant) is skipped.
+# Trivy can't see a runtime taken from its upstream project (x-upstream in the image folder), so a
+# newer security release of its line there is one more finding, under the key "upstream", whatever
+# its severity: upstream doesn't publish it with the release. Only for the newest published version of
+# the line: the fix is always a newer version, so an older one would have the finding forever. A newer
+# folder whose release is pending or failed doesn't count: there is no image to move to yet.
+# Two more keys of the summary tell scripts/cve-alert why "upstream" is missing:
+#   replaced_by  the newer published version of the line
+#   incomplete   the upstream project couldn't be read; the Trivy findings are still printed
 #
 #   scripts/scan <ref> [<extra-ref>...] [--severity CRITICAL[,HIGH]]
 # shellcheck source=lib.sh
@@ -22,7 +30,7 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$REPO_ROOT/.tools/trivy-cache"
 
-result='{}'
+result='{}' replacement="" incomplete=""
 for ref in "${REFS[@]}"; do
   if [ "$ref" != "$REF" ] && ! ref_exists "$ref"; then
     log "$ref not published; skipped"
@@ -44,4 +52,37 @@ for ref in "${REFS[@]}"; do
     log "$ref ($p): $(jq length <<<"$vulns") fixable $SEVERITY"
   done
 done
-jq -n --arg ref "$REF" --argjson platforms "$result" '{ref: $ref, platforms: $platforms}'
+# The image folder of the release: <registry>/<name>:<version>-r<revision>.
+name="${REF##*/}"; version="${name#*:}"; name="${name%%:*}"; version="${version%%-r*}"
+if [ -f "$REPO_ROOT/images/$name/$version/compose.yaml" ]; then
+  info="$(image_info "images/$name/$version")"
+  if jq -e .upstream <<<"$info" >/dev/null; then
+    line="$(jq -r .upstream.line <<<"$info")"
+    # Newer versions of the line, whatever their provider (the line may be back in Wolfi), newest first.
+    newer="$(for d in "$REPO_ROOT/images/$name/$line".*/; do basename "$d"; done | sort -rV |
+      awk -v v="$version" '$0 == v { old = 1 } !old { print }')"
+    for v in $newer; do
+      # The floating <version> tag: it exists once any revision of the version is released.
+      if ref_exists "${REF%/*}/$name:$v"; then replacement="$v"; break; fi
+    done
+    if [ -n "$replacement" ]; then
+      log "$REF: upstream not checked, $name $replacement replaces it"
+    else
+      src="$(jq -r .upstream.source <<<"$info")"
+      if fix="$(upstream_security_fix "$src" "$line" "$version")"; then
+        result="$(jq --arg name "$name" --arg src "$src" --arg v "$version" --arg fix "$fix" '
+          .upstream = if $fix == "" then [] else
+            [{id: "\($name) \($fix)", severity: "UNKNOWN", pkg: "\($name) (\($src))", installed: $v, fixed: $fix,
+              title: "Security release of \($name)"}] end' <<<"$result")"
+        log "$REF: newer security release at $src: ${fix:-none}"
+      else
+        incomplete="cannot read the releases of $src"
+        warn "$REF: $incomplete"
+      fi
+    fi
+  fi
+fi
+jq -n --arg ref "$REF" --argjson platforms "$result" --arg replaced "${replacement:+$name:$replacement}" \
+  --arg incomplete "$incomplete" '{ref: $ref, platforms: $platforms}
+    + (if $replaced == "" then {} else {replaced_by: $replaced} end)
+    + (if $incomplete == "" then {} else {incomplete: $incomplete} end)'

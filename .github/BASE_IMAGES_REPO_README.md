@@ -98,6 +98,13 @@ exists in build stages and relaxes rule 1.
   recipe, listed or pulled in as a dependency. A package of another version of the family is
   replaced by its counterpart. hadolint DL3018 rejects unpinned packages, and the `pins` test
   compares the image's apk database with the Dockerfile pins.
+- **Exception: a runtime line Wolfi doesn't maintain.** Wolfi's free repository keeps only the newest
+  line of some runtimes (Node.js 24 stopped getting updates there when 26 became the newest). Such an
+  image takes the project's official build instead: `x-upstream` (`source`, `line`) in `compose.yaml`
+  in place of `x-wolfi.runtime`. `scripts/upstream-lock` pins its URL and SHA256 per platform in the
+  Dockerfile's `ADD --checksum` lines, from checksums signed by the project's release keys. The rest
+  of the image is Wolfi packages as usual. Only `nodejs.org` is supported today. Prefer the Wolfi
+  package whenever Wolfi maintains the line: Trivy can't see an upstream build (§7.1, §7.5).
 - The `wolfi-base` builder image is pinned by digest in the `FROM` line.
 - The apk database (`/lib/apk/db/installed`) and `/etc/os-release` are kept in the image (the
   `apk` binary is not), so Trivy and the SBOM see every package.
@@ -235,7 +242,9 @@ CHANGELOG entry.
 5. **Structure tests** per variant and platform: OCI labels, user `65532`, no `/bin/sh`, busybox or
    `apk` in the run variant, the runtime works, expected env vars set.
 6. **Dockle** (CIS Docker benchmark) → annotations.
-7. **Trivy:** a fixable CRITICAL vulnerability fails the PR.
+7. **Trivy:** a fixable CRITICAL vulnerability fails the PR. For a runtime taken from upstream
+   (§4.2), a newer security release of its line is a warning (⚠️ in the PR comment), and a download
+   whose SHA256 isn't the one in the project's signed checksums fails the PR.
 8. **Smoke test:** a tiny app (`smoke-test.*`, or an app built on the image under `smoke/`) run with
    `--read-only --cap-drop ALL --security-opt no-new-privileges --user 65532`.
 9. **PR comment** (replaced on each push): what the PR will release, `docker pull` commands for the
@@ -282,7 +291,8 @@ starts with comes with its `First release.` entry already written.
 Re-resolves the pins of the newest folder of every image line against Wolfi and opens PRs:
 
 - dependency updates within the same patch → PR bumping the pins and the **revision**;
-- new upstream patch → PR adding the **new patch folder** at `r0`.
+- new upstream patch → PR adding the **new patch folder** at `r0`. For an image with `x-upstream`
+  (§4.2), the new patch is the one its project publishes.
 
 The PRs are opened with `GITHUB_TOKEN` (§3), which runs no workflow until someone approves it, so
 `wolfi-update` starts pr-verify on each one itself with `workflow_dispatch`. A PR ignores the check
@@ -291,12 +301,18 @@ normal review → squash-merge → release flow.
 
 An update whose branch already has a PR (open, merged or closed) is skipped. If a PR can't be
 opened, the run fails at the end, and the next run pushes its update over that branch and opens it.
+If an upstream project (§4.2) can't be read or its download can't be pinned, the other images still
+get their updates, and the run fails at the end too.
 
 ### 7.5 Nightly security scan
 
 Runs Trivy (CRITICAL, fixable) against the **latest revision of every minor version** (from the
 GitHub Releases), both variants, and keeps **one issue per image** in sync: opened or updated with the
-CVEs and their fixed versions, closed once a clean revision is released.
+CVEs and their fixed versions, closed once a clean revision is released. A runtime taken from upstream
+(§4.2) is also checked for a newer security release of its line, whatever its severity, but only in
+the newest published version of the line: once a newer one is released, the older ones aren't checked,
+and closing their issue names the replacement. If the upstream project can't be read, the issue still
+gets the Trivy findings but isn't closed, and the job fails.
 
 ### 7.6 Snapshot cleanup
 
