@@ -172,7 +172,7 @@ def cmd_pr_comment(args):
     out.append("")
 
     if reports:
-        checks = ["structure", "pins", "dockle", "trivy", "smoke"]
+        checks = ["structure", "pins", "dockle", "trivy", "upstream", "smoke"]
         out += ["### Checks", "", "| Image | Variant | Platform | " + " | ".join(checks) + " |",
                 "|---|---|---|" + "---|" * len(checks)]
         order = {"run": 0, "build": 1}
@@ -183,7 +183,7 @@ def cmd_pr_comment(args):
                 if c not in by:
                     cells.append("–")
                 else:
-                    icon = {"pass": "✅", "skip": "➖"}.get(by[c]["status"], "❌")
+                    icon = {"pass": "✅", "warn": "⚠️", "skip": "➖"}.get(by[c]["status"], "❌")
                     cells.append(f"{icon} {by[c]['detail']}".replace("|", "\\|"))
             out.append(f"| `{r['dir']}` | {r.get('variant', 'run')} | `{r['platform']}` | " + " | ".join(cells) + " |")
         out.append("")
