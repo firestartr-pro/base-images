@@ -3,6 +3,8 @@
 #
 # For the newest folder of every runtime line (e.g. python-3.15, nodejs-26):
 # - Wolfi has a newer upstream version of the runtime -> new folder <version>/ at r0
+#   (for an image that takes its runtime from the upstream project, x-upstream: a newer release of
+#   its line there, e.g. Node.js 24.x at nodejs.org)
 # - otherwise, any pinned package or the wolfi-base digest changed -> same folder, revision + 1
 # Each update goes to its own branch wolfi/<image>-<version>-r<rev> and PR (skipped if that
 # branch already exists). The PR description carries the release notes; pr-verify writes the
@@ -28,10 +30,15 @@ if ! git diff --quiet || ! git diff --cached --quiet; then die "working tree not
 BASE_BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 FAILED=()
 
-# Newest folder per (image, runtime package).
-LINES="$(for d in $(all_image_dirs); do
-  jq -r '[.name, .runtime, .version, .dir] | @tsv' <<<"$(image_info "$d")"
-done | sort -t$'\t' -k1,2 -k3,3V | awk -F'\t' '{ last[$1 FS $2] = $4 } END { for (k in last) print last[k] }' | sort)"
+# Newest folder per (image, runtime package). A Wolfi folder whose version belongs to a line the image
+# also takes from upstream is in that line's group: when a line moves from one provider to the other,
+# only its newest folder is updated (Wolfi may not even have the old one's runtime any more).
+LINES="$(for d in $(all_image_dirs); do image_info "$d"; done | jq -rs '
+  . as $all | .[] | . as $i
+  | first($all[] | select(.name == $i.name and .upstream != null) | .upstream
+      | select(.line as $l | $i.version | startswith($l + "."))) // null
+  | [$i.name, (if . then "\(.source)/\(.line)" else $i.runtime end), $i.version, $i.dir] | @tsv' |
+  sort -t$'\t' -k1,2 -k3,3V | awk -F'\t' '{ last[$1 FS $2] = $4 } END { for (k in last) print last[k] }' | sort)"
 
 # Release-notes bullets from `wolfi-lock --check` output ("- pkg=old", "+ pkg=new", "wolfi-base: a -> b"):
 #   - `pkg`: old → new        (or "added" / "removed")
@@ -99,14 +106,25 @@ open_pr() { # branch title notes-file
 for dir in $LINES; do
   info="$(image_info "$dir")"
   name="$(jq -r .name <<<"$info")"; version="$(jq -r .version <<<"$info")"
-  revision="$(jq -r .revision <<<"$info")"; runtime="$(jq -r .runtime <<<"$info")"
-  newest="$(bash scripts/wolfi-lock "$dir" --available | sort -V | tail -1)"
+  revision="$(jq -r .revision <<<"$info")"; runtime="$(jq -r '.runtime // empty' <<<"$info")"
+  if [ -n "$runtime" ]; then
+    newest="$(bash scripts/wolfi-lock "$dir" --available | sort -V | tail -1)"
+  else
+    upstream="$(jq -r .upstream.source <<<"$info")"
+    # A failure of the upstream site must not stop the other images: the run goes on (this one can
+    # still get its Wolfi updates) and fails at the end.
+    if ! newest="$(bash scripts/upstream-lock "$dir" --available | tail -1)"; then
+      warn "could not read the versions of $name at $upstream"
+      FAILED+=("$dir: versions at $upstream not read")
+      newest=""
+    fi
+  fi
   notes="$(mktemp)"
 
   if [ -n "$newest" ] && [ "$newest" != "$version" ] &&
      [ "$(printf '%s\n%s\n' "$version" "$newest" | sort -V | tail -1)" = "$newest" ]; then
     new="images/$name/$newest"
-    log "$name: new upstream version $newest of $runtime (current folder $version)"
+    log "$name: new upstream version $newest of ${runtime:-$name from $upstream} (current folder $version)"
     if $DRY; then continue; fi
     [ -d "$new" ] && { log "$new already exists; skipping"; continue; }
     cp -R "$dir" "$new"
@@ -117,21 +135,35 @@ for dir in $LINES; do
       OLD="${pair%%|*}" NEW="${pair#*|}" perl -pi -e 's/\Q$ENV{OLD}\E/$ENV{NEW}/g' \
         "$new/compose.yaml" "$new"/container-structure-test*.yaml "$new/README.md"
     done
+    # The floating minor tag of the README (node:24.24, "newest 24.24.x revision").
+    MINOR="$(cut -d. -f1,2 <<<"$newest")" perl -pi -e \
+      'if (/# floating: newest (\d+\.\d+)\.x revision/) { my $o = $1; s/(?<![\d.])\Q$o\E(?!\d)/$ENV{MINOR}/g }' "$new/README.md"
     # The copied entries belong to the old version; pr-verify writes this one's first entry.
     printf '# Changelog: %s %s\n\nOne entry per released revision, newest first. Written by pr-verify from the pull request description.\n' \
       "$name" "$newest" >"$new/CHANGELOG.md"
     bash scripts/wolfi-lock "$new" --update-base >/dev/null
-    rt_pin="$(dockerfile_pins "$new/Dockerfile" | grep "^$runtime=")"
-    PIN="$rt_pin" RT="$runtime" perl -pi -e 's/\Q$ENV{RT}\E=\S+/$ENV{PIN}/g' "$new/README.md"
+    if [ -n "$runtime" ]; then
+      rt_pin="$(dockerfile_pins "$new/Dockerfile" | grep "^$runtime=")"
+      PIN="$rt_pin" RT="$runtime" perl -pi -e 's/\Q$ENV{RT}\E=\S+/$ENV{PIN}/g' "$new/README.md"
+      published="Wolfi published **$runtime $newest**" origin="Wolfi \`$rt_pin\`"
+    else
+      if ! bash scripts/upstream-lock "$new" >/dev/null; then
+        warn "could not pin $name $newest from $upstream; the next run retries it"
+        FAILED+=("$new: not pinned from $upstream")
+        rm -rf "$new"
+        continue
+      fi
+      published="$upstream published **$name $newest**" origin="official build from $upstream"
+    fi
     cat >"$notes" <<EOF
-Automated by \`wolfi-update\`: Wolfi published **$runtime $newest**.
+Automated by \`wolfi-update\`: $published.
 
 This PR adds \`$new/\` (copied from \`$dir/\`) at revision \`r0\`, with every package re-resolved
 and pinned. Review the structure tests and the README for anything version-specific.
 
 ## Release notes
 
-- New upstream version: $name $newest (Wolfi \`$rt_pin\`).
+- New upstream version: $name $newest ($origin).
 EOF
     open_pr "wolfi/$name-$newest-r0" "$name $newest-r0: new upstream version" "$notes"
     continue
