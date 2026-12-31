@@ -7,6 +7,9 @@
 #              stages), and vice versa
 #   dockle     CIS Docker benchmark image linter
 #   trivy      CRITICAL vulnerabilities with a fix available fail the run
+#   upstream   only for a runtime taken from its upstream project (x-upstream), which Trivy can't see:
+#              the Dockerfile's download must match the project's signed checksums; warns if that
+#              project has a newer security release of the line
 #   smoke      runs smoke-test.* with --read-only, --cap-drop ALL, no-new-privileges, uid 65532,
 #              or builds smoke/Dockerfile as an app on the image and runs that the same way
 #              (run variant only; the build variant's commands are covered by its structure tests)
@@ -49,11 +52,12 @@ trap 'rm -rf "$WORK"' EXIT
 RESULTS="$WORK/results.jsonl"
 : >"$RESULTS"
 
-record() { # check status(pass|fail|skip) detail
+record() { # check status(pass|warn|fail|skip) detail
   jq -cn --arg c "$1" --arg s "$2" --arg d "$3" '{check: $c, status: $s, detail: $d}' >>"$RESULTS"
   case "$2" in
     pass) log "$1: pass${3:+ ($3)}" ;;
     skip) log "$1: skipped${3:+ ($3)}" ;;
+    warn) warn "$1${3:+: $3}" ;;
     *) warn "$1: FAIL${3:+ ($3)}" ;;
   esac
 }
@@ -213,6 +217,30 @@ if [ -z "${TRIVY_FAILED:-}" ]; then
     record trivy pass "${summary:-no HIGH/CRITICAL}; 0 fixable CRITICAL"
   else
     record trivy fail "$blocking fixable CRITICAL ($summary)"
+  fi
+fi
+
+# --- upstream --------------------------------------------------------------------------
+# BuildKit only checks the download against the Dockerfile's SHA256; upstream-lock --check, that the
+# SHA256 is the signed one.
+# A newer security release is a warning, not a failure: upstream doesn't say how severe a release is
+# in a machine-readable way when it comes out, and the way out (a new patch folder) is another PR.
+if jq -e .upstream <<<"$INFO" >/dev/null; then
+  src="$(jq -r .upstream.source <<<"$INFO")"
+  bash scripts/upstream-lock "$DIR" --check >&2 && lock_rc=0 || lock_rc=$?
+  if [ "$lock_rc" -eq 3 ]; then
+    annotate error "$DOCKERFILE" 1 "upstream download" \
+      "The ADD --checksum lines differ from the signed checksums of $src. Run bash scripts/upstream-lock $DIR"
+    record upstream fail "the download doesn't match the signed checksums"
+  elif [ "$lock_rc" -ne 0 ]; then
+    record upstream fail "cannot verify the download against the signed checksums"
+  elif ! fix="$(upstream_security_fix "$src" "$(jq -r .upstream.line <<<"$INFO")" "$(jq -r .version <<<"$INFO")")"; then
+    record upstream fail "cannot read the releases of $src"
+  elif [ -n "$fix" ]; then
+    annotate warning "$DOCKERFILE" 1 "upstream security release" "$NAME $fix ($src) fixes vulnerabilities of this version"
+    record upstream warn "security release $fix available"
+  else
+    record upstream pass "no newer security release at $src"
   fi
 fi
 
