@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Pin a runtime that comes from its upstream project instead of Wolfi (x-upstream in compose.yaml),
+# because Wolfi's free repository doesn't maintain that release line (it keeps only the newest one).
+#
+#   scripts/upstream-lock <image-dir> [--check]
+#   scripts/upstream-lock <image-dir> --available
+#
+# Writes, for the folder's version, the URL and SHA256 of each platform's download into the
+# Dockerfile's `ADD --checksum=sha256:... <url>` lines. BuildKit refuses a download that doesn't
+# match, so a build never depends on what the server returns that day. The checksums are only taken
+# from a list signed by the project's release keys.
+# The Wolfi packages around the runtime are pinned by scripts/wolfi-lock, as in every image.
+# --check      don't write; exit 3 if the Dockerfile would change. Also accepts the project's retired
+#              release keys, which signed some of the versions already in the repository.
+# --available  print the versions of the release line, oldest first.
+#
+# Sources (x-upstream.source):
+#   nodejs.org   Node.js official binaries; x-upstream.line is the major version. Needs gpgv.
+# shellcheck source=lib.sh
+source "$(dirname "$0")/lib.sh"
+
+[ $# -ge 1 ] || die "usage: $0 <image-dir> [--check] | --available"
+DIR="$(image_dir "$1")"; shift
+CHECK=false AVAILABLE=false
+for arg in "$@"; do
+  case "$arg" in
+    --check) CHECK=true ;;
+    --available) AVAILABLE=true ;;
+    *) die "unknown option $arg" ;;
+  esac
+done
+
+INFO="$(image_info "$DIR")"
+DOCKERFILE="$REPO_ROOT/$DIR/Dockerfile"
+VERSION="$(jq -r .version <<<"$INFO")"
+SOURCE="$(jq -r '.upstream.source // empty' <<<"$INFO")"
+LINE="$(jq -r '.upstream.line // empty' <<<"$INFO")"
+[ -n "$SOURCE" ] || die "$DIR has no x-upstream in compose.yaml: its runtime is a Wolfi package (scripts/wolfi-lock)"
+
+if $AVAILABLE; then
+  upstream_releases "$SOURCE" "$LINE" | jq -r '.[].version'
+  exit 0
+fi
+
+# Everything below is specific to Node.js.
+[ "$SOURCE" = nodejs.org ] || die "$DIR: unknown x-upstream.source $SOURCE"
+case "$VERSION" in "$LINE".*) ;; *) die "$DIR: version $VERSION is not of line $LINE (x-upstream.line)" ;; esac
+command -v gpgv >/dev/null || die "gpgv not found (install gnupg): it verifies the signature of the checksums"
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+URL="https://nodejs.org/dist/v$VERSION"
+# The keys of the Node.js releasers, from the project's own repository: another host than the
+# downloads, so tampering with nodejs.org alone isn't enough. Only the current ones to pin a version.
+KEYS=gpg-only-active-keys
+if $CHECK; then KEYS=gpg; fi
+KEYRING="https://raw.githubusercontent.com/nodejs/release-keys/main/$KEYS/pubring.kbx"
+fetch -o "$WORK/keys.kbx" "$KEYRING" || die "cannot download the Node.js release keys"
+fetch -o "$WORK/sums.asc" "$URL/SHASUMS256.txt.asc" || die "Node.js $VERSION has no signed checksums at $URL"
+# --output writes only the signed text, so nothing outside the signature is read.
+gpgv --keyring "$WORK/keys.kbx" --output "$WORK/sums.txt" "$WORK/sums.asc" 2>"$WORK/gpgv.txt" ||
+  { cat "$WORK/gpgv.txt" >&2; die "the checksums of Node.js $VERSION are not signed by a known release key"; }
+log "Node.js $VERSION: $(sed -nE 's/^gpgv: (Good signature from .*)/\1/p' "$WORK/gpgv.txt" | head -1)"
+
+cp "$DOCKERFILE" "$WORK/Dockerfile"
+for platform in $(jq -r '.platforms[]' <<<"$INFO"); do
+  case "$platform" in
+    linux/amd64) arch=x64 ;;
+    linux/arm64) arch=arm64 ;;
+    *) die "no Node.js build known for $platform" ;;
+  esac
+  file="node-v$VERSION-linux-$arch.tar.xz"
+  sum="$(awk -v f="$file" '$2 == f { print $1 }' "$WORK/sums.txt")"
+  [[ "$sum" =~ ^[0-9a-f]{64}$ ]] || die "no checksum for $file"
+  re="^ADD --checksum=sha256:[0-9a-f]+ https://nodejs\\.org/dist/v[0-9.]+/node-v[0-9.]+-linux-$arch\\.tar\\.xz "
+  [ "$(grep -cE "$re" "$WORK/Dockerfile")" = 1 ] ||
+    die "$DIR/Dockerfile needs one 'ADD --checksum=sha256:... https://nodejs.org/...-linux-$arch.tar.xz' line"
+  sed -E "s#$re#ADD --checksum=sha256:$sum $URL/$file #" "$WORK/Dockerfile" >"$WORK/next"
+  mv "$WORK/next" "$WORK/Dockerfile"
+done
+
+if diff "$DOCKERFILE" "$WORK/Dockerfile" >"$WORK/diff"; then
+  log "$DIR is up to date (Node.js $VERSION from $SOURCE)"
+  exit 0
+fi
+cat "$WORK/diff"
+if $CHECK; then exit 3; fi
+cat "$WORK/Dockerfile" >"$DOCKERFILE"
+log "Updated $DIR/Dockerfile"
