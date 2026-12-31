@@ -15,6 +15,8 @@
 #   counterpart at that build. Otherwise a newer upstream release in Wolfi (8.5.13) would mix two
 #   PHP versions in one image.
 # - Every other package resolves to the newest version in Wolfi.
+# - An image whose runtime isn't a Wolfi package (x-upstream) has nothing to hold: all its packages
+#   resolve to the newest version, and scripts/upstream-lock pins the runtime.
 # - The set must be identical on every platform of the image.
 # - x-wolfi.build-packages (optional): the build variant's extras (shell, package manager), added on
 #   top of the runtime set in the same resolution, exactly as the Dockerfile's rootfs-build stage
@@ -40,9 +42,12 @@ done
 INFO="$(image_info "$DIR")"
 DOCKERFILE="$REPO_ROOT/$DIR/Dockerfile"
 VERSION="$(jq -r .version <<<"$INFO")"
-RUNTIME="$(jq -r .runtime <<<"$INFO")"
+RUNTIME="$(jq -r '.runtime // empty' <<<"$INFO")"
 PACKAGES="$(jq -r '.packages | join(" ")' <<<"$INFO")"
 BUILD_PACKAGES="$(jq -r '.build_packages | join(" ")' <<<"$INFO")"
+if $AVAILABLE && [ -z "$RUNTIME" ]; then
+  die "$DIR takes its runtime from upstream: use scripts/upstream-lock $DIR --available"
+fi
 BASE="$(dockerfile_wolfi_base "$DOCKERFILE")"
 [ -n "$BASE" ] || die "$DIR/Dockerfile has no 'FROM cgr.dev/chainguard/wolfi-base...@sha256:... AS rootfs' line"
 
@@ -66,10 +71,12 @@ if [ "$MODE" = available ]; then
   exit 0
 fi
 rt=""
+if [ -n "$RUNTIME" ]; then
 for v in $(apk policy "$RUNTIME" | sed -n "s/^  \([^ :]*\):\$/\1/p"); do
   [ "$(upstream "$v")" = "$VERSION" ] && rt="$v"
 done
 [ -n "$rt" ] || { echo "no $RUNTIME build of upstream $VERSION in Wolfi" >&2; exit 4; }
+fi
 hold() { for p in $1; do if [ "$p" = "$RUNTIME" ]; then printf " %s" "$p=$rt"; else printf " %s" "$p"; fi; done; }
 pkgs="$(hold "$PACKAGES")"
 bpkgs="$(hold "$BUILD_PACKAGES")"
@@ -141,7 +148,7 @@ if $AVAILABLE; then
   exit 0
 fi
 
-log "Resolving $PACKAGES${BUILD_PACKAGES:+ (+ build: $BUILD_PACKAGES)} for $DIR (runtime $RUNTIME at $VERSION)"
+log "Resolving $PACKAGES${BUILD_PACKAGES:+ (+ build: $BUILD_PACKAGES)} for $DIR (runtime ${RUNTIME:-from upstream} at $VERSION)"
 LOCK=""
 for platform in $(jq -r '.platforms[]' <<<"$INFO"); do
   pins="$(resolve "$platform" lock)" || die "resolution failed on $platform"
